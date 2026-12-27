@@ -93,6 +93,11 @@ export async function startGlbspike(host,options={}){
   }
   let render=null,renderer=null
   if(typeof host?.appendChild==='function'){
+    // three r181 rethrows through its own catch parameter when context
+    // creation fails, so probe first and report a readable reason instead.
+    const probe=document.createElement('canvas')
+    if(!probe.getContext('webgl2')&&!probe.getContext('webgl'))
+      throw new Error('WebGL is unavailable in this browser — open the scene on a GPU machine')
     renderer=new WebGLRenderer({antialias:true,alpha:true})
     const width=host.clientWidth||host.offsetWidth||640
     const height=host.clientHeight||host.offsetHeight||480
