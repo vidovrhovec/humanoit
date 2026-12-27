@@ -9,7 +9,11 @@ const dataDir=()=>humanoitPaths().settings
 const switches=['geminiEnabled','geminiHair','geminiLips','tripoEnabled','tripoSingle','tripoMulti','meshyEnabled','aiChatEnabled','aiImageEnabled']
 const openAi=['aiChatEndpoint','aiChatKey','aiChatModel','aiImageEndpoint','aiImageKey','aiImageModel']
 // Endpoints must be URLs, models and keys printable ASCII strings.
-const fieldPattern=id=>id.endsWith('Endpoint')?/^https?:\/\/[!-~]{4,300}$/:/^[!-~]{0,1024}$/
+const fieldPattern=id=>{
+  if(id.endsWith('Endpoint'))return /^https?:\/\/[!-~]{4,300}$/
+  if(id.endsWith('Model'))return /^[!-~]{0,128}$/
+  return /^[!-~]{1,1024}$/
+}
 const valid=data=>data&&typeof data==='object'&&!Array.isArray(data)&&Object.entries(data).every(([id,key])=>
   switches.includes(id)?typeof key==='boolean'
   :[...['gemini','tripo','meshy'],...openAi].includes(id)&&(key===null||(typeof key==='string'&&fieldPattern(id).test(key))))

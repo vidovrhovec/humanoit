@@ -21,6 +21,7 @@ import {crops} from '../studio/view.js'
 import {bodyParams,bodyBlend,customBody,surveyPanel} from './body-panel.js'
 import {partsPanel,posePanel,stylePanel} from './parts.js'
 import {headPanel} from './face-panel.js'
+import {aiPanel} from './ai-panel.js'
 export function pages(ctx){
   const epic=ctx.s.engine==='epic'
   return {
@@ -32,7 +33,8 @@ export function pages(ctx){
     Style:epic?['Skin','Makeup','Materials','Textures','Scene']:['Skin','Scene'],
     Clothing:epic?['Outfit','Library']:['Outfit'],
     Dynamics:['Load','Ring','Probe','Material'],Animation:['Library','Voice','Contacts','Bake'],
-    Pose:epic?['Preview','Posture','Motion','Skeleton','Rigging']:['Preview','Skeleton']
+    Pose:epic?['Preview','Posture','Motion','Skeleton','Rigging']:['Preview','Skeleton'],
+    AI:['Assistant']
   }
 }
 export {thumbnail}
@@ -162,7 +164,7 @@ export function shell(ctx){
     const switcher=list.length>1&&choose(ctx.tab+' tools',list,ctx.sub,key=>ctx.switchSub(key),'subtabs'+(list.length>5?' dense':''))
     const fields=div('fields')
     const bodyTools={Params:bodyParams,Blend:bodyBlend,Measure:surveyPanel,Sculpt:customBody}
-    const fn={Dynamics:()=>ctx.dynamics.panel(),Animation:()=>ctx.motion.panel(),Body:bodyTools[ctx.sub],Face:headPanel,Eyes:eyePanel,Hair:stylePanel,Hands:partsPanel,Feet:partsPanel,Pose:posePanel,Style:stylePanel,Clothing:stylePanel}[ctx.tab]
+    const fn={Dynamics:()=>ctx.dynamics.panel(),Animation:()=>ctx.motion.panel(),Body:bodyTools[ctx.sub],Face:headPanel,Eyes:eyePanel,Hair:stylePanel,Hands:partsPanel,Feet:partsPanel,Pose:posePanel,Style:stylePanel,Clothing:stylePanel,AI:aiPanel}[ctx.tab]
     const rigPage=ctx.tab==='Pose'&&ctx.sub==='Rigging'
     const locked=blocksRigEdit(ctx.s,ctx.tab,ctx.sub)
     reset.hidden=ctx.tab==='Animation'||rigPage||isRigged(ctx.s)&&['Body','Eyes','Face','Hands','Feet'].includes(ctx.tab)

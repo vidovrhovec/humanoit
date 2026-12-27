@@ -17,7 +17,7 @@ async function fixture(t){
 
 test('API settings keep unchanged keys, survive restart and refuse to overwrite damaged files',async t=>{
   const {dir,file,store}=await fixture(t)
-  assert.deepEqual(store.status(),{gemini:false,tripo:false})
+  assert.deepEqual(store.status(),{gemini:false,tripo:false,aiChat:false,aiImage:false})
   store.save({gemini:'test-gemini',tripo:'test-tripo'})
   const reopened=keyStore(dir)
   assert.deepEqual(reopened.read(),{gemini:'test-gemini',tripo:'test-tripo'})
@@ -53,15 +53,15 @@ test('settings route requires local same-origin writes and returns only booleans
   }
   assert.equal((await post({gemini:'X'.repeat(5000)})).status,413)
   assert.deepEqual(store.read(),{})
-  const status={gemini:true,tripo:true}
+  const status={gemini:true,tripo:true,aiChat:false,aiImage:false}
   assert.deepEqual(await (await post(valid)).json(),status)
   const read=await fetch(url,{headers:{'X-Humanoit':'settings'}})
   assert.equal(read.headers.get('cache-control'),'no-store')
   assert.deepEqual(await read.json(),status)
-  assert.deepEqual(await (await post({gemini:null})).json(),{gemini:false,tripo:true})
+  assert.deepEqual(await (await post({gemini:null})).json(),{gemini:false,tripo:true,aiChat:false,aiImage:false})
   assert.deepEqual(await (await post({meshy:'meshy-fixture',meshyEnabled:true})).json(),
-    {gemini:false,tripo:true,meshy:true,meshyEnabled:true})
-  assert.deepEqual(await (await post({meshy:null})).json(),{gemini:false,tripo:true,meshyEnabled:true})
+    {gemini:false,tripo:true,meshy:true,meshyEnabled:true,aiChat:false,aiImage:false})
+  assert.deepEqual(await (await post({meshy:null})).json(),{gemini:false,tripo:true,meshyEnabled:true,aiChat:false,aiImage:false})
 })
 
 test('Meshy requires opt-in and consent, deduplicates paid work, and retrieves a validated GLB',async t=>{
@@ -163,7 +163,7 @@ test('integration switches survive restart, retain keys and block disabled provi
   const hair=createService(config,join(root,'jobs'),rejectCall)
   const lips=createLipService(config,rejectCall)
   store.save({gemini:'example',tripo:'test',geminiEnabled:false,tripoEnabled:false})
-  assert.deepEqual(keyStore(dir).status(),{gemini:true,tripo:true,geminiEnabled:false,tripoEnabled:false})
+  assert.deepEqual(keyStore(dir).status(),{gemini:true,tripo:true,geminiEnabled:false,tripoEnabled:false,aiChat:false,aiImage:false})
   assert.equal(hair.status.concept,false)
   assert.equal(hair.status.shape,false)
   assert.equal(lips.status.available,false)
