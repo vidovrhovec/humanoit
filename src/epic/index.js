@@ -1,5 +1,6 @@
 import {shapeContour} from './contour.js'
 import {shapeProportions} from './proportions.js'
+import {shapeGenitals} from './genitals.js'
 import {displacement,poseTorso,shapeTorso} from './torso.js'
 import {updateHelpers} from './bind.js'
 import {fitSections} from '../survey/sections.js'
@@ -80,7 +81,7 @@ export async function loadEpic(options={}){
     const {proportions,proportionVersion=1,localContours,...sculpt}=options.detail??{}
     const shapeKey=JSON.stringify([identity,sculpt,options.clean,!!preview,neckFit])
     if(anatomyKey!==shapeKey){
-      const {breasts,glutes,...detail}=sculpt
+      const {breasts,glutes,genitals,...detail}=sculpt
       // A measurement changes the native shape under a fixed sculpt. Keep
       // offsets relative to that shape, never to the previous drag sample.
       const direct=preview&&!detail.sections&&!(options.clean??!reference)&&(breasts||glutes)
@@ -111,6 +112,9 @@ export async function loadEpic(options={}){
           joints.set(solved.subarray(id*3,id*3+3),id*3)
       }
       anatomy=shapeTorso(data,anatomy,breasts,glutes,native,preview)
+      // Genital shaping lands on the rest mesh before posing, so every pose
+      // carries it through skinning. shapeKey already covers the setting.
+      anatomy=shapeGenitals(data,anatomy,genitals)
       anatomyKey=shapeKey
     }
     // Match the effective controls read by the rest sculpt, including local
