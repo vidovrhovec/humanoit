@@ -5,7 +5,8 @@ const entries={
   editor:async (choice,previousEntry)=>(await import('./app/editor.js')).start(choice,previousEntry),
   body:()=>import('./main.js'),
   lab:()=>import('./lab.js'),
-  face:()=>import('./precision/studio.js')
+  face:()=>import('./precision/studio.js'),
+  scene:()=>import('./motion/scene-preview-page.js')
 }
 async function start(){
   const entry=document.querySelector('#app[data-entry]').dataset.entry
