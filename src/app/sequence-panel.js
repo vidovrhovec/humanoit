@@ -1,6 +1,7 @@
 import {isRigged} from '../rig/schema.js'
 import {labelOfClip} from '../motion/clip.js'
-import {sequenceCatalog,sequenceInfo,sequencePair,templateIds,faceCSV,faceCSVTemplate,playRate} from '../motion/sequences.js'
+import {sequenceCatalog,sequenceInfo,sequencePair,templateIds,faceCSV,faceCSVTemplate,playRate,poseSceneCatalog,poseSceneIds,poseSceneClip} from '../motion/sequences.js'
+import {configure} from '../posing/poses.js'
 import {readMotion} from '../motion/external.js'
 import {attr,button,choose,div,download,h,icon,info,pressed,readFile,row,section,select,span,tool} from './ui.js'
 
@@ -12,13 +13,46 @@ export function wantsSequences(ctx){
   return ctx.tab==='Pose'&&ctx.sub==='Motion'&&(ctx.creatorSequence??isRigged(ctx.s))
 }
 
+// The metadata shape sequenceInfo returns, derived from the pose-scenes
+// catalog so the transport reads a scene like any clip.
+function poseSceneTiming(id){
+  const meta=poseSceneCatalog[id]
+  if(!meta)return null
+  return {body:{asset:meta.label,fps:meta.fps,frames:meta.frames,length:meta.length},face:null,frames:meta.frames,fps:meta.fps,length:meta.length}
+}
+
 export function sequenceControls(ctx){
   const custom=new Map()
   let serial=0,controller='sequence',speed=playRate.default
-  const controls=Object.fromEntries(['body','face'].map(kind=>[kind,{mode:'template',template:templateIds[0],specific:''}]))
+  const controls=Object.fromEntries(['body','face'].map(kind=>[kind,{mode:'template',template:templateIds[0],specific:'',scene:poseSceneIds[0]??''}]))
   const choice=kind=>controls[kind][controls[kind].mode]
-  const timing=()=>sequenceInfo(choice('body'),choice('face'),custom)
-  const load=()=>sequencePair(choice('body'),choice('face'),custom)
+  // Pose scenes are body-only. While the Body animation type is a scene, the
+  // timing and the clip resolve to the scene source; the template and custom
+  // slots stay untouched, so switching back restores the prior playback.
+  const sceneId=()=>controls.body.mode==='scene'?controls.body.scene:''
+  let sceneRig=null,sceneChannels=null
+  function poseSceneChannels(){
+    const rig=ctx.runtime.root
+    if(sceneRig===rig)return sceneChannels
+    const angles=configure(rig)
+    const scratch=new Float64Array(rig.jointNames.length*9)
+    const map={}
+    for(const poses of new Set(Object.values(poseSceneCatalog).flatMap(scene=>scene.poses))){
+      scratch.fill(0)
+      angles(scratch,poses,{},ctx.model.rest)
+      map[poses]=Float32Array.from(scratch)
+    }
+    sceneRig=rig;sceneChannels=map
+    return map
+  }
+  const timing=()=>{
+    const id=sceneId()
+    return id?poseSceneTiming(id):sequenceInfo(choice('body'),choice('face'),custom)
+  }
+  const load=()=>{
+    const id=sceneId()
+    return id?poseSceneClip(id,poseSceneChannels()):sequencePair(choice('body'),choice('face'),custom)
+  }
   const available=()=>wantsSequences(ctx)&&isRigged(ctx.s)&&controller==='sequence'&&!!timing()
   const speedChange=v=>speed=Math.min(playRate.max,Math.max(playRate.min,v))
   function panel(area,api){
@@ -66,11 +100,14 @@ export function sequenceControls(ctx){
     for(const [kind,title] of [['body','Body'],['face','Face']]){
       const c=controls[kind]
       const id=choice(kind)
-      const kindChooser=choose(title+' animation type',[['template','Template'],['specific','Specific']],c.mode,v=>{
-        c.mode=v;api.change()
-      })
+      const kindChooser=choose(title+' animation type',
+        kind==='body'?[['template','Template'],['specific','Specific'],['scene','Pose scene']]:[['template','Template'],['specific','Specific']],
+        c.mode,v=>{
+          c.mode=v;api.change()
+        })
       const items=[['','None']]
-      if(c.mode==='template')for(const key of templateIds)items.push([key,labelOfClip(key)])
+      if(c.mode==='scene')for(const key of poseSceneIds)items.push([key,poseSceneCatalog[key].label])
+      else if(c.mode==='template')for(const key of templateIds)items.push([key,labelOfClip(key)])
       else {
         for(const key of templateIds)if(sequenceCatalog[key][kind])items.push([key,sequenceCatalog[key][kind].asset])
         for(const [key,data] of custom)if(data[kind])items.push([key,data[kind].asset])
