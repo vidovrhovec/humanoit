@@ -55,10 +55,11 @@ export function shapeGenitals(body,rest,input){
     for(const pt of points){
       const {i,core}=pt
       const lateral=pt.wide*(width+.15*size)+pt.shift*spread*.09
-      // Leave clearance across the medial plane on narrower skeletons.
+      // Leave clearance across the medial plane on narrower skeletons: cap
+      // the inward part of the move by the room left to the midline, so no
+      // vertex is pulled across the cleft.
       const room=Math.max(0,sign*p[i]*1000-4)
-      const inward=Math.max(0,-lateral)
-      p[i]+=sign*.001*(lateral-Math.min(room*.75,inward))
+      p[i]+=sign*.001*Math.max(lateral,-room*.75)
       p[i+1]+=.001*pt.lift*lift-.0005*pt.down*length
       const depth=core*(.48*size+projection)
       p[i+2]+=.001*(40*Math.tanh(depth/40)-.06*crease*pt.crease)
