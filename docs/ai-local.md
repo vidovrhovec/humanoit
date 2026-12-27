@@ -33,6 +33,8 @@ sd-server --listen-port 8080 --model-dir <ai-home>/models -m <ai-home>/models/ch
 
 In **Settings → Integrations → AI image** press **Use local server**: endpoint `http://127.0.0.1:8080/v1`, key `local`, model `sd-cpp-local` (the name `/v1/models` reports once a model is configured). This is true text-to-image — unlike img2img-only checkpoints, which need a base picture first. Weights: SD 1.5 and SDXL carry the CreativeML OpenRAIL++-M licence; FLUX.1-schnell is Apache-2.0 and works the same way once its files sit in `models/checkpoints/`.
 
+**Always state the native size.** Companion sends `size: 1024x1024` (SDXL and gpt-image-1 are trained there); omitting it lets `sd-server` fall back to 512x512, where SDXL collapses into silhouettes and faces melt. The AI tab's house style line also says `head to toe, entire figure in frame` so full-body references are not cropped at the waist.
+
 ## Other local bridges
 
 - **llama.cpp server** (MIT): `llama-server -m model.gguf --port 8081` → endpoint `http://127.0.0.1:8081/v1`.

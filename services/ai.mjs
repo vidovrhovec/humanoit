@@ -65,12 +65,17 @@ export function createAiService(fetcher=fetch,store=keyStore(),hooks={}){
     if(!message)throw new AiError('Chat provider returned no message.',502)
     return {content:typeof message.content==='string'?message.content:'',toolCalls:message.tool_calls??[]}
   }
-  async function image(prompt){
+  // SDXL and gpt-image-1 are trained at 1024 px. Omitting `size` makes the
+  // local sd-server fall back to 512, where SDXL collapses to silhouettes,
+  // so always state the native square explicitly.
+  const DEFAULT_SIZE='1024x1024'
+  async function image(prompt,options={}){
     const data=store.read()
     if(!data.aiImageKey)throw new AiError('AI image key is not set — open Settings → AI providers.')
     if(hooks.beforeImage)await hooks.beforeImage()
+    const size=/^\d{3,4}x\d{3,4}$/.test(options.size??'')?options.size:DEFAULT_SIZE
     const payload=await post(imageUrl(data.aiImageEndpoint),data.aiImageKey,
-      {model:data.aiImageModel||'gpt-image-1',prompt,n:1})
+      {model:data.aiImageModel||'gpt-image-1',prompt,n:1,size})
     const first=payload.data?.[0]
     if(typeof first?.b64_json==='string')return 'data:image/png;base64,'+first.b64_json
     if(typeof first?.url==='string'){
@@ -99,7 +104,7 @@ export function aiMiddleware(service){
       }
       if(req.url==='/image'){
         if(typeof body.prompt!=='string'||!body.prompt.trim())throw new AiError('Expected a prompt.')
-        return res.end(JSON.stringify({image:await service.image(body.prompt.trim())}))
+        return res.end(JSON.stringify({image:await service.image(body.prompt.trim(),{size:body.size})}))
       }
       fail(404,'Unknown AI request.')
     }catch(error){

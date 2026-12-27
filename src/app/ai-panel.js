@@ -8,8 +8,9 @@ import {runEditorCommand} from '../automation/editor.js'
 import {localFetch} from '../platform/companion.js'
 
 // Every rendered reference carries this style line unless the order says
-// otherwise — the house look for scene references.
-const STYLE='soft studio light, neutral backdrop, full-body nude reference, clean anatomy, no props'
+// otherwise — the house look for scene references. The framing words matter:
+// without "full body" SDXL crops at the waist or tightens into a portrait.
+export const STYLE='soft studio light, neutral backdrop, full-body nude reference, head to toe, entire figure in frame, centered, clean anatomy, no props'
 
 // Companion wraps provider outages as 502; surface the provider's own text
 // so the user sees "no servers for this model" instead of a bare status.
@@ -68,7 +69,7 @@ export function aiPanel(ctx){
       const response=await localFetch('ai','/api/humanoit/ai/image',{
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({prompt:[text||'character reference',STYLE].join(', ')})
+        body:JSON.stringify({prompt:[text||'standing character reference',STYLE].join(', ')})
       },{interactive:false})
       if(!response.ok)throw Error(await failure(response,'Image provider failed'))
       const payload=await response.json()
