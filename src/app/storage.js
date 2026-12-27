@@ -40,6 +40,7 @@ import faceEvaluation from '../head/creator-evaluation.json' with {type:'json'}
 import {checkedPair,namedEyes} from '../portrait/creator-eyes.js'
 import {gluteSettings} from '../epic/glutes.js'
 import {breastSettings} from '../epic/breasts.js'
+import {genitalSettings} from '../epic/genitals.js'
 import {referenceSlots,validateReference} from './reference-data.js'
 import {checkedMaterialSet,materialFiles} from '../studio/material-slots.js'
 import {textureSlots,legacyTextureSlots} from '../studio/overrides.js'
@@ -325,6 +326,11 @@ export function normalizeProject(input,library){
     const validated=breastSettings(s.detail.breasts)
     if(validated)s.detail.breasts=validated
     else delete s.detail.breasts
+  }
+  if('genitals' in s.detail){
+    const validated=genitalSettings(s.detail.genitals)
+    if(validated)s.detail.genitals=validated
+    else delete s.detail.genitals
   }
   if(!Array.isArray(s.layers))s.layers=[]
   if(engine==='momentum')s.layers=[]
