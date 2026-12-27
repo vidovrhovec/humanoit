@@ -18,7 +18,9 @@ function check(label,value,change,help){
   return div('setting-check',toggle(label,value,change),info(help))
 }
 function editor(ctx,draft,change){
-  const height=ctx.stage.figure.geometry.boundingBox.max.y*100
+  // The stage may be missing when the GPU failed to open: settings must
+  // still load so keys and integrations stay reachable.
+  const height=ctx.stage?.figure?ctx.stage.figure.geometry.boundingBox.max.y*100:170
   const readout=h('output')
   const sample=div('settings-ruler',div('split',span('','Current height'),readout),div('settings-ticks'))
   const buttons=choose('Measurement units',units,draft.units,value=>{
@@ -114,7 +116,9 @@ export function viewportPages(ctx,draft,change){
         content:div('',flag('ruler','Height ruler','Show a scale beside the character in full-body views.'),
           flag('allBones','Show all joints in Rig view','Include secondary joints in Rig view and the Skeleton tool.'))},
       {id:'camera',title:'Camera',fields:['camera'],project:true,aliases:'lens fov clipping projection zoom orbit',
-        content:cameraPanel(ctx,draft,change)},
+        // The camera page reads stage optics; without a GPU stage the rest
+        // of settings (keys, integrations) must still open.
+        content:ctx.stage?cameraPanel(ctx,draft,change):info('Camera settings appear once the studio opens on a GPU machine.')},
       {id:'studio',title:'Studio one-piece',fields:['studioOnePiece'],aliases:'clothing suit colour',
         content:fabric(ctx,draft,change,true)},
       epic&&{id:'playback',title:'Playback',fields:['routine','sitting.fullBake'],aliases:'animation motion dynamic preview cache',

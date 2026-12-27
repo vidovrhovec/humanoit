@@ -64,6 +64,11 @@ export default defineConfig(async ({mode,command})=>{
     // cannot trigger a second Vite optimization and reload the active editor.
     optimizeDeps:{include:['react','react-dom','react-dom/client','react/jsx-runtime','react/jsx-dev-runtime','lucide-react','clsx','tailwind-merge','three','three/addons/loaders/GLTFLoader.js','three/addons/loaders/OBJLoader.js','three/addons/loaders/DRACOLoader.js','three/addons/libs/meshopt_decoder.module.js','three/addons/controls/OrbitControls.js','three/addons/exporters/GLTFExporter.js','three/addons/exporters/OBJExporter.js','fflate','lucide','meshoptimizer/meshopt_simplifier.module.js','three-mesh-bvh']},
     server:{hmr:false,host:'127.0.0.1',port:devPort,strictPort:true,
+      // Dev-mode pages have no companion client, so /api/humanoit/* is
+      // proxied to the local Companion; the Origin is rewritten to an
+      // always-allowed loopback origin so the bridge accepts the calls.
+      proxy:{'/api/humanoit':{target:'http://127.0.0.1:5868',changeOrigin:true,
+        configure(proxy){proxy.on('proxyReq',(proxyReq)=>proxyReq.setHeader('origin','http://127.0.0.1:5848'))}}},
       watch:{ignored:['**/output/**','**/tmp/hair-research/**']},
       // Local model assets, portraits and research output are never editor resources.
       fs:{deny:['.env','.env.*','*.{crt,pem}','**/.git/**','**/tmp/hair-research/**']}},

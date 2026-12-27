@@ -82,7 +82,10 @@ export function keysMiddleware(store=keyStore()){
     const local=/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)&&
       ['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)
     const sameOrigin=origin===(req.socket.encrypted?'https://':'http://')+host
-    if(!local||req.headers['x-humanoit']!=='settings'||(!sameOrigin&&(origin||req.method!=='GET')))
+    // Dev lane: the vite proxy forwards loopback pages; trust any loopback
+    // origin there so settings save without the deployed-site pairing.
+    const dev=!!process.env.HUMANOIT_DEV_TRUST&&/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin||'')
+    if(!local||req.headers['x-humanoit']!=='settings'||(!sameOrigin&&!dev&&(origin||req.method!=='GET')))
       return fail(403,'Local editor access only.')
     try{
       if(req.url!=='/')return fail(404,'Unknown settings request.')

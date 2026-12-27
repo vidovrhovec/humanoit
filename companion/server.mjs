@@ -82,6 +82,9 @@ function dispatch(services,req,res,host){
 
 export function createCompanion({origins,capabilities,services,port=5868,grantFile,grants:shared,updates,projects=false}){
   const allowed=new Set(origins.map(editorOrigin))
+  // Dev lane: a vite proxy forwards same-machine calls; an env flag trusts
+  // allowed loopback origins so the plain-fetch dev page can save keys.
+  const devTrust=!!process.env.HUMANOIT_DEV_TRUST
   const grants=shared??pairing(grantFile)
   let updating=false,lastAttempt=0
   const description=grants.supportsRemember?{...identity,supportsRemember:true}:identity
@@ -123,7 +126,7 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
     res.setHeader('Access-Control-Allow-Origin',origin)
     if(method==='OPTIONS')return preflight(req,res,methods)
     if(!methods.includes(method))return json(res,405,{error:'Unsupported method.'})
-    const token=grants.authenticate(origin,headers.authorization)
+    const token=grants.authenticate(origin,headers.authorization)||(devTrust&&allowed.has(origin)?'dev-loopback':undefined)
     if(!token&&status)return json(res,200,{...description,paired:false})
     if(!token)return json(res,401,{error:'Connect Humanoit Companion first.'})
     // Reject payloads before dispatch strips the original transport headers.
