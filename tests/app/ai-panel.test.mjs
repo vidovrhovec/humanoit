@@ -136,6 +136,8 @@ test('The image button appends the house style line and shows the render',async 
   assert.ok(body.prompt.startsWith('standing portrait'),'user prompt first')
   assert.ok(body.prompt.includes('full-body nude reference'),'house style appended')
   assert.ok(body.prompt.includes('straight front view'),'front view demanded from the generator')
+  assert.ok(body.prompt.includes('single figure')&&body.prompt.includes('no multiple views'),'one figure, not a reference sheet')
+  assert.equal(body.size,'768x1024','portrait frame for a standing figure')
   const shot=collect(panel).find(node=>node.tagName==='img')
   assert.equal(shot.src,'data:image/png;base64,QUJD')
   assert.equal(shot.hidden,false)

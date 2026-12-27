@@ -39,7 +39,10 @@ test('image requests carry the native 1024 size by default',async t=>{
   assert.equal(bodies[2].size,'1024x1024')
 })
 
-test('the house style line states full-body framing',()=>{
-  assert.ok(STYLE.includes('head to toe'))
-  assert.ok(STYLE.includes('entire figure in frame'))
+test('the house style line states full-body framing and a single front figure',()=>{
+  assert.ok(STYLE.includes('head to toes'))
+  assert.ok(STYLE.includes('entire figure from head to toes'))
+  assert.ok(STYLE.includes('straight front view'))
+  assert.ok(STYLE.includes('single figure'))
+  assert.ok(STYLE.includes('no multiple views'))
 })

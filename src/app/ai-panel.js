@@ -13,7 +13,7 @@ import './ai-panel.css'
 // without "full body" SDXL crops at the waist or tightens into a portrait, and
 // without an explicit front view it mixes side and back views that the 3D
 // reconstruction model cannot read. Always ask for one straight-on front view.
-export const STYLE='soft studio light, neutral backdrop, full-body nude reference, straight front view facing the camera, standing, head to toe, entire figure in frame, centered, symmetrical, clean anatomy, no props'
+export const STYLE='full-body nude reference, solo, one standing person facing the camera, arms hanging down at the sides, feet together, straight front view, single figure, centered, entire figure from head to toes, plain light gray studio background, soft even studio light, sharp focus, realistic skin, clean anatomy, no text, no labels, no watermark, no multiple views, no props'
 
 // New Human expects two prompts: the brief that describes the character and
 // the additional direction for the master portrait. Both stay empty when a
@@ -170,7 +170,7 @@ export function aiPanel(ctx){
       const response=await localFetch('ai','/api/humanoit/ai/image',{
         method:'POST',
         headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({prompt:[text||'standing character reference',STYLE].join(', ')})
+        body:JSON.stringify({prompt:[text||'solo full body photograph of one standing nude person facing the camera, arms hanging down at the sides',STYLE].join(', '),size:'768x1024'})
       },{interactive:false})
       if(!response.ok)throw Error(await failure(response,'Image provider failed'))
       const payload=await response.json()
