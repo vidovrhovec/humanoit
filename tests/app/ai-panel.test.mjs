@@ -10,7 +10,7 @@ registerHooks({resolve(specifier,context,next){
   if(/\.css$/.test(specifier))return {url:'data:text/javascript,export default {}',format:'module',shortCircuit:true}
   return next(specifier,context)
 }})
-const {aiPanel,systemPrompt,parseReply}=await import('../../src/app/ai-panel.js')
+const {aiPanel,systemPrompt,parseReply,wizardPrompts}=await import('../../src/app/ai-panel.js')
 
 function element(tag){
   const el={
@@ -135,10 +135,24 @@ test('The image button appends the house style line and shows the render',async 
   const body=JSON.parse(imageCall.options.body)
   assert.ok(body.prompt.startsWith('standing portrait'),'user prompt first')
   assert.ok(body.prompt.includes('full-body nude reference'),'house style appended')
+  assert.ok(body.prompt.includes('straight front view'),'front view demanded from the generator')
   const shot=collect(panel).find(node=>node.tagName==='img')
   assert.equal(shot.src,'data:image/png;base64,QUJD')
   assert.equal(shot.hidden,false)
   assert.equal(shot.getAttribute('class'),'ai-shot','image shrinks to the panel width')
+}))
+
+test('Wizard prompts are prepared from the image order and the tools carry the buttons',t=>withDom(t,()=>{
+  const panel=aiPanel({})
+  assert.ok(byLabel(panel,'Send to wizard'),'send to wizard button present')
+  assert.ok(byLabel(panel,'Download 3D model'),'3D model download button present')
+  assert.ok(byLabel(panel,'Load 3D'),'3D load button present')
+  const a=wizardPrompts('blonde athletic woman'),b=wizardPrompts('')
+  assert.ok(a.brief.includes('blonde athletic woman'),'brief carries the order')
+  assert.ok(a.brief.includes('front view'),'brief asks for a front view')
+  assert.ok(a.direction.includes('front view'),'direction asks for a front view')
+  assert.ok(b.brief.includes('standing nude character'),'empty order still gets a brief')
+  assert.notEqual(a.brief,a.direction,'two distinct prompts')
 }))
 
 test('parseReply reads the JSON contract from prose, fences and plain text',()=>{

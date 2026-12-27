@@ -21,7 +21,7 @@ const features={
   lips:['Lip texture generation','Companion uses your local settings. Generating a texture sends the chart to Google and can incur charges.'],
   mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.'],
   ai:['AI providers','Companion forwards your chat and image prompts to the OpenAI-compatible endpoint you configured. Keys stay on this computer.'],
-  aiLocal:['Local AI servers','Companion installs Ollama and the Stable Diffusion server on this computer, downloads the models and loads or unloads them on request.']
+  aiLocal:['Local AI servers','Companion installs Ollama, the Stable Diffusion server and the TRELLIS.2 3D server on this computer, downloads the models and loads or unloads them on request.']
 }
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],voice:['/api/voice/bake'],

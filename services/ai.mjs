@@ -59,11 +59,13 @@ export function createAiService(fetcher=fetch,store=keyStore(),hooks={}){
     const data=store.read()
     if(!data.aiChatKey)throw new AiError('AI chat key is not set — open Settings → AI providers.')
     if(hooks.beforeChat)await hooks.beforeChat()
-    const payload=await post(chatUrl(data.aiChatEndpoint),data.aiChatKey,
-      {model:data.aiChatModel||'gpt-4o-mini',messages,temperature:0.4})
-    const message=payload.choices?.[0]?.message
-    if(!message)throw new AiError('Chat provider returned no message.',502)
-    return {content:typeof message.content==='string'?message.content:'',toolCalls:message.tool_calls??[]}
+    try{
+      const payload=await post(chatUrl(data.aiChatEndpoint),data.aiChatKey,
+        {model:data.aiChatModel||'gpt-4o-mini',messages,temperature:0.4})
+      const message=payload.choices?.[0]?.message
+      if(!message)throw new AiError('Chat provider returned no message.',502)
+      return {content:typeof message.content==='string'?message.content:'',toolCalls:message.tool_calls??[]}
+    }finally{if(hooks.afterChat)await hooks.afterChat()}
   }
   // SDXL and gpt-image-1 are trained at 1024 px. Omitting `size` makes the
   // local sd-server fall back to 512, where SDXL collapses to silhouettes,
@@ -74,16 +76,18 @@ export function createAiService(fetcher=fetch,store=keyStore(),hooks={}){
     if(!data.aiImageKey)throw new AiError('AI image key is not set — open Settings → AI providers.')
     if(hooks.beforeImage)await hooks.beforeImage()
     const size=/^\d{3,4}x\d{3,4}$/.test(options.size??'')?options.size:DEFAULT_SIZE
-    const payload=await post(imageUrl(data.aiImageEndpoint),data.aiImageKey,
-      {model:data.aiImageModel||'gpt-image-1',prompt,n:1,size})
-    const first=payload.data?.[0]
-    if(typeof first?.b64_json==='string')return 'data:image/png;base64,'+first.b64_json
-    if(typeof first?.url==='string'){
-      const response=await fetcher(first.url)
-      const buffer=Buffer.from(await response.arrayBuffer())
-      return 'data:image/png;base64,'+buffer.toString('base64')
-    }
-    throw new AiError('Image provider returned no image.',502)
+    try{
+      const payload=await post(imageUrl(data.aiImageEndpoint),data.aiImageKey,
+        {model:data.aiImageModel||'gpt-image-1',prompt,n:1,size})
+      const first=payload.data?.[0]
+      if(typeof first?.b64_json==='string')return 'data:image/png;base64,'+first.b64_json
+      if(typeof first?.url==='string'){
+        const response=await fetcher(first.url)
+        const buffer=Buffer.from(await response.arrayBuffer())
+        return 'data:image/png;base64,'+buffer.toString('base64')
+      }
+      throw new AiError('Image provider returned no image.',502)
+    }finally{if(hooks.afterImage)await hooks.afterImage()}
   }
   return {chat,image}
 }
@@ -118,6 +122,8 @@ function setup({middlewares}){
     // A local endpoint is started on demand so the first render also loads
     // the model; cloud endpoints skip the hook entirely.
     beforeChat:()=>localAi.load('chat'),
-    beforeImage:()=>localAi.load('image')})))
+    afterChat:()=>localAi.touch('chat'),
+    beforeImage:()=>localAi.load('image'),
+    afterImage:()=>localAi.touch('image')})))
 }
 export const aiService={name:'humanoit-ai',configureServer:setup,configurePreviewServer:setup}

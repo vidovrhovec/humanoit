@@ -33,6 +33,8 @@ const routes=new Map([
   ['/api/humanoit/ai-local/install',['POST']],
   ['/api/humanoit/ai-local/pull',['POST']],
   ['/api/humanoit/ai-local/download',['POST']],
+  ['/api/humanoit/ai-local/download-mesh',['POST']],
+  ['/api/humanoit/ai-local/mesh',['POST']],
   ['/api/humanoit/ai-local/load',['POST']],
   ['/api/humanoit/ai-local/unload',['POST']],
   ['/motion-prompt/status',['GET']],

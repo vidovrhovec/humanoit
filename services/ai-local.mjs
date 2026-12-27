@@ -9,22 +9,44 @@ import {join} from 'node:path'
 
 export const CHAT_MODEL='qwen3:14b'
 export const IMAGE_MODEL='sd_xl_base_1.0.safetensors'
+export const MESH_MODEL='TRELLIS.2 q8'
 const OLLAMA_URL='https://github.com/ollama/ollama/releases/download/v0.40.26/ollama-linux-amd64.tar.zst'
 const SD_URL='https://github.com/leejet/stable-diffusion.cpp/releases/download/master-1352-400a530/sd-master-400a530-bin-Linux-Ubuntu-24.04-x86_64-cuda12.zip'
 const SDXL_URL='https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors'
+// trellis.cpp (MIT) runs Microsoft's TRELLIS.2-4B image-to-3D as a native
+// GGML server: one prebuilt CUDA bundle plus the q8 GGUF weight set.
+const TRELLIS_URL='https://github.com/pwilkin/trellis.cpp/releases/latest/download/trellis-cuda-linux-x64.tar.gz'
+const TRELLIS_WEIGHTS='https://huggingface.co/ilintar/trellis2-gguf/resolve/main/q8/'
+export const MESH_FILES=['birefnet.gguf','dinov3.gguf','ss_flow.gguf','ss_dec.gguf','shape_flow_512.gguf',
+  'shape_flow_1024.gguf','shape_dec.gguf','tex_flow_512.gguf','tex_flow_1024.gguf','tex_dec.gguf']
 export const CHAT_PORT=11434
 export const IMAGE_PORT=8080
+export const MESH_PORT=8091
+// A resident model holds VRAM the other apps on this machine need. Release
+// each one when its work is done: the chat model waits a little longer so a
+// conversation does not pay the model load again, image and mesh are freed
+// almost at once. HUMANOIT_AI_IDLE_MS overrides all three (negative = off).
+const IDLE_DEFAULTS={chat:180000,image:60000,mesh:30000}
 
 export function aiLocalPaths(home=process.env.HUMANOIT_AI_HOME||join(homedir(),'.local','share','humanoit-ai')){
   return {home,bin:join(home,'bin'),models:join(home,'models'),checkpoints:join(home,'models','checkpoints'),
-    logs:join(home,'logs'),server:join(home,'sd','sd-server'),ollama:join(home,'bin','ollama')}
+    logs:join(home,'logs'),server:join(home,'sd','sd-server'),ollama:join(home,'bin','ollama'),
+    trellis:join(home,'trellis'),meshServer:join(home,'trellis','trellis-server'),
+    meshModels:join(home,'models','trellis')}
+}
+function idleMs(kind){
+  const override=process.env.HUMANOIT_AI_IDLE_MS
+  if(override!==undefined&&override!==''&&Number.isFinite(Number(override)))return Number(override)
+  return IDLE_DEFAULTS[kind]??60000
 }
 
 function fresh(name){return {name,phase:'idle',progress:0,note:'',error:null}}
 
 export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}={}){
-  const jobs=new Map(),children=new Map()
+  const jobs=new Map(),children=new Map(),timers=new Map()
   const job=name=>jobs.get(name)??jobs.set(name,fresh(name)).get(name)
+  const meshReady=()=>existsSync(paths.meshServer)&&MESH_FILES.every(file=>existsSync(join(paths.meshModels,file)))
+  const health=()=>'http://127.0.0.1:'+MESH_PORT+'/health'
   const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
   async function probe(url){
     try{const response=await fetcher(url,{signal:AbortSignal.timeout(2000)});return response.ok}
@@ -60,7 +82,7 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
     child.on('error',error=>{children.delete(name);entry.phase='failed';entry.error=error.message;entry.note=error.message})
     return {child,closed}
   }
-  async function download(name,url,file){
+  async function download(name,url,file,label=''){
     const entry=job(name)
     entry.phase='running';entry.progress=0;entry.error=null
     mkdirSync(join(file,'..'),{recursive:true})
@@ -75,7 +97,7 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
         sink.write(Buffer.from(chunk))
         seen+=chunk.length
         if(total)entry.progress=Math.round(seen/total*100)
-        entry.note=(seen/1e6).toFixed(1)+' MB'
+        entry.note=(label?label+' ':'')+(seen/1e6).toFixed(1)+' MB'
       }
       await new Promise(resolve=>sink.end(resolve))
       renameSync(temporary,file)
@@ -88,6 +110,8 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
       start('ollama-install','bash',['-c',`curl -sSL -o /tmp/ollama.tar.zst ${OLLAMA_URL} && tar -xf /tmp/ollama.tar.zst -C ${paths.home}`]).closed
     if(!existsSync(paths.server))
       start('sd-install','bash',['-c',`curl -sSL -o /tmp/sdserver.zip ${SD_URL} && mkdir -p ${paths.home}/sd && unzip -oq /tmp/sdserver.zip -d ${paths.home}/sd`]).closed
+    if(!existsSync(paths.meshServer))
+      start('trellis-install','bash',['-c',`curl -sSL -o /tmp/trellis.tar.gz ${TRELLIS_URL} && mkdir -p ${paths.trellis} && tar -xzf /tmp/trellis.tar.gz -C ${paths.trellis}`]).closed
     return {started:true}
   }
   async function pullChat(){
@@ -99,8 +123,30 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
     await download('image-model',SDXL_URL,join(paths.checkpoints,IMAGE_MODEL))
     return {model:IMAGE_MODEL,stored:existsSync(join(paths.checkpoints,IMAGE_MODEL))}
   }
+  async function downloadMesh(){
+    for(const [index,file] of MESH_FILES.entries()){
+      if(existsSync(join(paths.meshModels,file)))continue
+      await download('mesh-model',TRELLIS_WEIGHTS+file,join(paths.meshModels,file),'('+(index+1)+'/'+MESH_FILES.length+') '+file)
+    }
+    return {model:MESH_MODEL,stored:meshReady()}
+  }
   async function load(kind){
+    clearTimeout(timers.get(kind));timers.delete(kind)
     if(children.has(kind))return true
+    if(kind==='mesh'){
+      if(await probe(health()))return true
+      if(!meshReady())return false
+      // Only one model family owns the 24 GB card at a time.
+      await unload('chat');await unload('image')
+      start('mesh-serve',paths.meshServer,['--models',paths.meshModels,'--host','127.0.0.1','--port',String(MESH_PORT),'--res','1024'],
+        {LD_LIBRARY_PATH:paths.trellis})
+      for(let attempt=0;attempt<60;attempt++){
+        if(await probe(health()))return true
+        if(!children.has('mesh-serve'))return false
+        await sleep(1500)
+      }
+      return false
+    }
     if(kind==='chat'){
       // An external serve (or an earlier manual launch) already answers.
       if(await probe('http://127.0.0.1:'+CHAT_PORT+'/api/tags'))return true
@@ -129,17 +175,49 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
     return false
   }
   async function unload(kind){
-    const child=children.get(kind)
-    children.delete(kind)
+    clearTimeout(timers.get(kind));timers.delete(kind)
+    // A loaded server is tracked as "<kind>-serve"; accept both keys.
+    const key=children.has(kind+'-serve')?kind+'-serve':kind
+    const child=children.get(key)
+    children.delete(key)
     let stopped=!!child
     child?.kill('SIGTERM')
+    const answer=kind==='chat'?'http://127.0.0.1:'+CHAT_PORT+'/api/tags':
+      kind==='mesh'?health():'http://127.0.0.1:'+IMAGE_PORT+'/v1/models'
     // A server started by an earlier Companion is still answering; its
     // weights hold VRAM until the process leaves, so find and stop it too.
-    if(!child&&await probe(kind==='chat'?'http://127.0.0.1:'+CHAT_PORT+'/api/tags':'http://127.0.0.1:'+IMAGE_PORT+'/v1/models'))
-      stopped=stray(kind==='chat'?paths.ollama:paths.server,kind==='chat'?'serve':null)||stopped
+    if(!child&&await probe(answer))
+      stopped=stray(kind==='chat'?paths.ollama:kind==='mesh'?paths.meshServer:paths.server,kind==='chat'?'serve':null)||stopped
     // An external serve keeps the model resident; stop it so VRAM frees.
     if(kind==='chat'&&existsSync(paths.ollama))start('chat-unload',paths.ollama,['stop',CHAT_MODEL])
     return {unloaded:stopped||kind==='chat',kind}
+  }
+  // Called when a request finishes: free the weights after a short idle gap
+  // unless another request arrives first.
+  function touch(kind){
+    clearTimeout(timers.get(kind))
+    const wait=idleMs(kind)
+    if(!Number.isFinite(wait)||wait<0)return
+    const timer=setTimeout(()=>{timers.delete(kind);unload(kind).catch(()=>{})},wait)
+    timer.unref?.()
+    timers.set(kind,timer)
+  }
+  // Image -> textured GLB through the resident TRELLIS.2 server. The model
+  // loads on demand and is released after the job.
+  async function mesh(dataUrl){
+    const match=/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is.exec(dataUrl??'')
+    if(!match)throw Error('Expected a base64 image data URL.')
+    if(!(await load('mesh')))throw Error('The local 3D model is not installed. Install runtimes and download the 3D model first.')
+    const form=new FormData()
+    form.append('image',new Blob([Buffer.from(match[2],'base64')],{type:match[1]}),'front.png')
+    form.append('resolution','1024')
+    try{
+      const response=await fetcher('http://127.0.0.1:'+MESH_PORT+'/generate',{method:'POST',body:form,signal:AbortSignal.timeout(20*60000)})
+      if(!response.ok)throw Error('Mesh server failed with '+response.status)
+      const buffer=Buffer.from(await response.arrayBuffer())
+      if(buffer.length<100)throw Error('Mesh server returned no model.')
+      return 'data:model/gltf-binary;base64,'+buffer.toString('base64')
+    }finally{touch('mesh')}
   }
   // Linux-only best effort: find a process whose argv contains our binary.
   function stray(binary,marker){
@@ -159,20 +237,24 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
   }
   // Companion exit must not leave a model holding the GPU.
   function shutdown(){
+    for(const timer of timers.values())clearTimeout(timer)
+    timers.clear()
     for(const child of children.values())try{child.kill('SIGTERM')}catch{}
     children.clear()
   }
   async function status(){
     const models=await chatModels()
     const image=await probe('http://127.0.0.1:'+IMAGE_PORT+'/v1/models')
+    const mesh=await probe(health())
     return {
       paths:{home:paths.home,models:paths.models},
       ollama:{installed:existsSync(paths.ollama),running:models.length>0||children.has('chat-serve'),model:CHAT_MODEL,downloaded:models.includes(CHAT_MODEL),models},
       image:{installed:existsSync(paths.server),running:image,model:IMAGE_MODEL,downloaded:existsSync(join(paths.checkpoints,IMAGE_MODEL))},
+      mesh:{installed:existsSync(paths.meshServer),running:mesh,model:MESH_MODEL,downloaded:meshReady(),resolution:1024},
       jobs:[...jobs.values()],
     }
   }
-  return {install,pullChat,downloadImage,load,unload,status,paths,shutdown}
+  return {install,pullChat,downloadImage,downloadMesh,load,unload,touch,mesh,status,paths,shutdown}
 }
 
 // One manager per Companion process: the AI proxy and the ai-local routes
@@ -190,9 +272,10 @@ export function aiLocalMiddleware(service){
       if(method!=='POST')return fail(405,'Expected POST.')
       const chunks=[]
       let size=0
+      const limit=req.url==='/mesh'?30*1024*1024:8192
       for await(const chunk of req){
         size+=chunk.length
-        if(size>8192)return fail(413,'Request too large.')
+        if(size>limit)return fail(413,'Request too large.')
         chunks.push(chunk)
       }
       let body={}
@@ -200,13 +283,15 @@ export function aiLocalMiddleware(service){
       if(req.url==='/install')return res.end(JSON.stringify(await service.install()))
       if(req.url==='/pull')return res.end(JSON.stringify(await service.pullChat()))
       if(req.url==='/download')return res.end(JSON.stringify(await service.downloadImage()))
-      if(req.url==='/load'){
-        if(body.kind!=='chat'&&body.kind!=='image')return fail(400,'Expected kind chat or image.')
-        return res.end(JSON.stringify({loaded:await service.load(body.kind),kind:body.kind}))
+      if(req.url==='/download-mesh')return res.end(JSON.stringify(await service.downloadMesh()))
+      if(req.url==='/mesh'){
+        if(typeof body.image!=='string'||body.image.length>30*1024*1024)return fail(400,'Expected an image data URL.')
+        return res.end(JSON.stringify({mesh:await service.mesh(body.image)}))
       }
-      if(req.url==='/unload'){
-        if(body.kind!=='chat'&&body.kind!=='image')return fail(400,'Expected kind chat or image.')
-        return res.end(JSON.stringify(await service.unload(body.kind)))
+      if(req.url==='/load'||req.url==='/unload'){
+        if(!['chat','image','mesh'].includes(body.kind))return fail(400,'Expected kind chat, image or mesh.')
+        const result=req.url==='/load'?{loaded:await service.load(body.kind),kind:body.kind}:await service.unload(body.kind)
+        return res.end(JSON.stringify(result))
       }
       return fail(404,'Unknown local AI request.')
     }catch(error){fail(error.statusCode??500,error.message??'Local AI request failed.')}

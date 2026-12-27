@@ -10,10 +10,14 @@ Companion owns one directory, `~/.local/share/humanoit-ai` (override with `HUMAN
 | --- | --- |
 | `bin/ollama` | Ollama runtime (MIT), served on port 11434 |
 | `sd/sd-server` | stable-diffusion.cpp server (MIT), served on port 8080 |
+| `trellis/trellis-server` | trellis.cpp runtime (MIT) for TRELLIS.2 image-to-3D, served on port 8091 |
 | `models/checkpoints/` | `sd_xl_base_1.0.safetensors` (CreativeML OpenRAIL++-M) |
+| `models/trellis/` | TRELLIS.2 q8 GGUF weights (source model MIT, ~9.4 GB) |
 | `logs/` | install and job logs |
 
-The AI tab carries the controls: **Install runtimes**, **Download chat model**, **Download image model**, **Load chat**, **Load image** and **Unload models**. Every action is a tracked background job, so the status line shows running jobs and progress. Unloading kills the server process and issues `ollama stop`, which frees VRAM; the next request loads again. When an image loads while the chat model is resident, Companion stops the chat model first — a 14B chat model and an SDXL diffusion model compete for the same GPU.
+The AI tab carries the controls: **Install runtimes**, **Download chat model**, **Download image model**, **Download 3D model**, **Load chat**, **Load image**, **Load 3D** and **Unload models**. Every action is a tracked background job, so the status line shows running jobs and progress. Unloading kills the server process and issues `ollama stop`, which frees VRAM; the next request loads again. Only one model family owns the 24 GB card at a time: loading image or 3D stops whatever was resident before.
+
+**Models release themselves after the job.** When a chat reply, a render or a mesh generation finishes, Companion schedules an idle unload: image 60 s, mesh 30 s, chat 3 min (so a conversation does not pay the 14B model load again). A new request cancels the timer. `HUMANOIT_AI_IDLE_MS` overrides all three in milliseconds; a negative value keeps models resident. Companion exit stops every server it started.
 
 ## Chat — Ollama
 
@@ -34,6 +38,29 @@ sd-server --listen-port 8080 --model-dir <ai-home>/models -m <ai-home>/models/ch
 In **Settings → Integrations → AI image** press **Use local server**: endpoint `http://127.0.0.1:8080/v1`, key `local`, model `sd-cpp-local` (the name `/v1/models` reports once a model is configured). This is true text-to-image — unlike img2img-only checkpoints, which need a base picture first. Weights: SD 1.5 and SDXL carry the CreativeML OpenRAIL++-M licence; FLUX.1-schnell is Apache-2.0 and works the same way once its files sit in `models/checkpoints/`.
 
 **Always state the native size.** Companion sends `size: 1024x1024` (SDXL and gpt-image-1 are trained there); omitting it lets `sd-server` fall back to 512x512, where SDXL collapses into silhouettes and faces melt. The AI tab's house style line also says `head to toe, entire figure in frame` so full-body references are not cropped at the waist.
+
+## 3D mesh — TRELLIS.2 via trellis.cpp
+
+`trellis-server` runs Microsoft's TRELLIS.2-4B (MIT code and weights) as a native GGML server, so image-to-3D needs no Python environment:
+
+```
+trellis-server --models <ai-home>/models/trellis --host 127.0.0.1 --port 8091 --res 1024
+curl -F image=@front.png -F resolution=1024 http://127.0.0.1:8091/generate -o out.glb
+```
+
+Companion drives it through `POST /api/humanoit/ai-local/mesh` with `{"image":"data:image/png;base64,…"}`; the reply is `{"mesh":"data:model/gltf-binary;base64,…"}`, a UV-textured GLB (2048² atlas) in about **65 s on an RTX 3090** at resolution 1024. The server loads on demand and is released 30 s after the job. The generated reference always asks for a **straight front view** because the reconstruction model reads one view and cannot use mixed side/back renders.
+
+**Why TRELLIS.2 and not TripoSR for a local mesh** (both MIT including weights):
+
+| | TRELLIS.2 (trellis.cpp, q8) | TripoSR |
+| --- | --- | --- |
+| Quality | 512³–1536³ sparse voxel, open surfaces, PBR base colour/roughness/metallic/opacity; 300k faces, 2048² atlas at 1024 | 64³ triplane, ~1–2k faces, washed texture; smeared limbs, guessed back |
+| Speed (RTX 3090) | 31 s at 512, 65 s at 1024 | under a second |
+| Install | prebuilt CUDA binary + GGUF weights (no Python) | Python + PyTorch + torchmcubes (build-sensitive) |
+| VRAM | 24 GB card comfortable; 1024 cascade runs from 16 GB | about 6 GB |
+| Disk | ~0.7 GB runtime + 9.4 GB weights (q8) | ~2.5 GB Python stack + 1.7 GB |
+
+TripoSR is only the better pick on a small GPU or when sub-second blockouts are enough. For a character reference that has to become the GLB the scene engine renders, TRELLIS.2 is worth the download.
 
 ## Other local bridges
 

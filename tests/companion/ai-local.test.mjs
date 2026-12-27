@@ -7,7 +7,7 @@ import {mkdirSync,writeFileSync} from 'node:fs'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {aiLocalPaths,createAiLocal,CHAT_MODEL,IMAGE_MODEL} from '../../services/ai-local.mjs'
+import {aiLocalPaths,createAiLocal,CHAT_MODEL,IMAGE_MODEL,MESH_FILES} from '../../services/ai-local.mjs'
 
 function fakeChild(){
   const child=new EventEmitter()
@@ -29,6 +29,9 @@ test('status reports every runtime as missing on a fresh directory',async t=>{
   assert.equal(state.ollama.downloaded,false)
   assert.equal(state.image.installed,false)
   assert.equal(state.image.downloaded,false)
+  assert.equal(state.mesh.installed,false)
+  assert.equal(state.mesh.downloaded,false)
+  assert.equal(state.mesh.running,false)
   assert.deepEqual(state.jobs,[])
 })
 
@@ -75,8 +78,81 @@ test('install spawns one bash job per missing runtime',async t=>{
     return fakeChild()
   },paths:aiLocalPaths(root)})
   assert.deepEqual(await service.install(),{started:true})
-  assert.equal(spawned.length,2)
-  assert.deepEqual(spawned.map(entry=>entry[0]),['bash','bash'])
+  assert.equal(spawned.length,3)
+  assert.deepEqual(spawned.map(entry=>entry[0]),['bash','bash','bash'])
   const state=await service.status()
-  assert.equal(state.jobs.filter(job=>job.phase==='running').length,2)
+  assert.equal(state.jobs.filter(job=>job.phase==='running').length,3)
+})
+
+function meshPaths(root){
+  const paths=aiLocalPaths(root)
+  mkdirSync(paths.trellis,{recursive:true})
+  mkdirSync(paths.meshModels,{recursive:true})
+  writeFileSync(paths.meshServer,'binary')
+  for(const file of MESH_FILES)writeFileSync(join(paths.meshModels,file),'weights')
+  return paths
+}
+
+test('load mesh starts the TRELLIS server when the runtime and weights exist',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'humanoit-ai-local-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const paths=meshPaths(root)
+  const spawned=[]
+  let healthCalls=0
+  const service=createAiLocal({
+    fetcher:async url=>{
+      if(String(url).includes(':8091/health'))return {ok:healthCalls++>0}
+      throw Error('offline')
+    },
+    spawner:(command,args)=>{spawned.push([command,args]);return fakeChild()},
+    paths,
+  })
+  assert.equal(await service.load('mesh'),true)
+  assert.ok(spawned.some(([command,args])=>command===paths.meshServer&&args.includes('--models')&&args.includes('--res')),'trellis server started')
+})
+
+test('mesh sends the image to the resident server and returns a GLB data URL',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'humanoit-ai-local-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const paths=meshPaths(root)
+  const calls=[]
+  const service=createAiLocal({
+    fetcher:async (url,options)=>{
+      calls.push({url:String(url),options})
+      if(String(url).includes(':8091/health'))return {ok:true}
+      if(String(url).endsWith('/generate'))return {ok:true,arrayBuffer:async()=>new Uint8Array(200).fill(1).buffer}
+      throw Error('offline')
+    },
+    spawner:()=>fakeChild(),
+    paths,
+  })
+  const result=await service.mesh('data:image/png;base64,QUJD')
+  assert.ok(result.startsWith('data:model/gltf-binary;base64,'),'glb data URL')
+  const post=calls.find(call=>call.url.endsWith('/generate'))
+  assert.equal(post.options.method,'POST')
+  assert.ok(post.options.body instanceof FormData,'multipart image upload')
+})
+
+test('touch unloads the mesh server after the idle gap',async t=>{
+  const root=await mkdtemp(join(tmpdir(),'humanoit-ai-local-'))
+  t.after(()=>rm(root,{recursive:true,force:true}))
+  const paths=meshPaths(root)
+  const before=process.env.HUMANOIT_AI_IDLE_MS
+  process.env.HUMANOIT_AI_IDLE_MS='25'
+  t.after(()=>{if(before===undefined)delete process.env.HUMANOIT_AI_IDLE_MS;else process.env.HUMANOIT_AI_IDLE_MS=before})
+  const children=[]
+  let healthCalls=0
+  const service=createAiLocal({
+    fetcher:async url=>{
+      if(String(url).includes(':8091/health'))return {ok:healthCalls++>0}
+      throw Error('offline')
+    },
+    spawner:()=>{const child=fakeChild();children.push(child);return child},
+    paths,
+  })
+  assert.equal(await service.load('mesh'),true)
+  assert.equal(children.length,1)
+  service.touch('mesh')
+  await new Promise(resolve=>setTimeout(resolve,120))
+  assert.equal(children[0].killed,true,'the model freed itself from VRAM after the job')
 })

@@ -116,3 +116,17 @@ test('The middleware serves chat, image and rejects unknown routes',async t=>{
   await middleware(post('/nope',{}),unknownRes)
   assert.equal(unknownRes.statusCode,404)
 })
+test('after hooks fire so a local model can release VRAM when the request ends',async t=>{
+  const store=await fixture(t)
+  store.save({aiChatEndpoint:'https://chat.test/v1',aiChatKey:'sk-chat',aiImageEndpoint:'https://image.test/v1',aiImageKey:'sk-image'})
+  const events=[]
+  const hooks={
+    beforeChat:()=>events.push('beforeChat'),afterChat:()=>events.push('afterChat'),
+    beforeImage:()=>events.push('beforeImage'),afterImage:()=>events.push('afterImage'),
+  }
+  const service=createAiService(stubFetch([],url=>
+    url.endsWith('/chat/completions')?jsonReply({choices:[{message:{content:'ok'}}]}):jsonReply({data:[{b64_json:'QUJD'}]})),store,hooks)
+  await service.chat([{role:'user',content:'hi'}])
+  await service.image('nude')
+  assert.deepEqual(events,['beforeChat','afterChat','beforeImage','afterImage'])
+})

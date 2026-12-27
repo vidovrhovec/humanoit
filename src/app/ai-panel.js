@@ -10,8 +10,21 @@ import './ai-panel.css'
 
 // Every rendered reference carries this style line unless the order says
 // otherwise — the house look for scene references. The framing words matter:
-// without "full body" SDXL crops at the waist or tightens into a portrait.
-export const STYLE='soft studio light, neutral backdrop, full-body nude reference, head to toe, entire figure in frame, centered, clean anatomy, no props'
+// without "full body" SDXL crops at the waist or tightens into a portrait, and
+// without an explicit front view it mixes side and back views that the 3D
+// reconstruction model cannot read. Always ask for one straight-on front view.
+export const STYLE='soft studio light, neutral backdrop, full-body nude reference, straight front view facing the camera, standing, head to toe, entire figure in frame, centered, symmetrical, clean anatomy, no props'
+
+// New Human expects two prompts: the brief that describes the character and
+// the additional direction for the master portrait. Both stay empty when a
+// reference is only attached, so the AI tab fills them itself.
+export function wizardPrompts(prompt){
+  const subject=String(prompt??'').trim()||'standing nude character'
+  return {
+    brief:'Character reference: '+subject+'. Full-body nude reference, straight front view.',
+    direction:'Straight front view facing the camera, standing comfortably with arms slightly apart. Keep the exact identity, face, proportions, build and skin; show the entire person from crown to soles, neutral expression, soft studio light, neutral backdrop, no props.'
+  }
+}
 
 // Companion wraps provider outages as 502; surface the provider's own text
 // so the user sees "no servers for this model" instead of a bare status.
@@ -98,7 +111,8 @@ export function aiPanel(ctx){
     document.body.append(link);link.click();link.remove()
   },'Download','secondary')
   const zoomButton=button('Open full size',zoom,'Expand','secondary')
-  const reference=div('ai-shot-tools',zoomButton,download)
+  const wizardButton=button('Send to wizard',()=>{},'Bot','secondary')
+  const reference=div('ai-shot-tools',zoomButton,download,wizardButton)
   reference.hidden=true
 
   async function chat(){
@@ -165,11 +179,39 @@ export function aiPanel(ctx){
       shot.hidden=false
       reference.hidden=false
       say('Reference rendered — click the image to open the full frame.','ai')
+      // Hand the reference straight to New Human with both prompts filled.
+      if(ctx.newHuman)await sendToWizard()
     }catch(error){say(error.message,'error')}
+  }
+
+  // Send the rendered reference into the New Human wizard together with the
+  // brief and the master direction, then start the master when generation is
+  // enabled there. Without generation the prompts are still saved on the
+  // wizard so the assistant already has them.
+  async function sendToWizard(){
+    if(!shot.src)return
+    try{
+      if(!ctx.newHuman)throw Error('New Human is not available in this view.')
+      const {brief,direction}=wizardPrompts(imageBox.value)
+      const blob=await (await fetch(shot.src)).blob()
+      const file=new File([blob],'ai-reference.png',{type:blob.type||'image/png'})
+      const text=brief+'\n'+direction
+      await ctx.newHuman()
+      const wizard=await import('../wizard/controller.js')
+      const state=await wizard.openWizard()
+      if(!state.started)await wizard.dispatch({type:'start',text,files:[file]})
+      else await wizard.dispatch({type:'message',nodeId:'ideation',text,files:[file]})
+      const now=wizard.snapshot()
+      if(now.allowGeneration&&now.nodes.ideation.status==='ready'){
+        await wizard.generateNow({type:'generate',nodeId:'ideation',job:'master',prompt:direction},ctx)
+        say('New Human wizard: reference, brief and master prompt sent — generating the master portrait.','ai')
+      }else say('New Human wizard: reference, brief and master prompt filled in. Enable Nano Banana there to generate the master.','ai')
+    }catch(error){say('Wizard: '+error.message,'error')}
   }
 
   send.onclick=()=>chat()
   render.onclick=()=>image()
+  wizardButton.onclick=()=>sendToWizard()
 
   // Local runtimes: install, model download, load and unload all run inside
   // the Companion so the tab can drive them like any other editor action.
@@ -188,10 +230,12 @@ export function aiPanel(ctx){
     try{
       const response=await localFetch('aiLocal','/api/humanoit/ai-local/status',{interactive:false})
       const state=await response.json()
+      const mesh=state.mesh
       localStatus.textContent='Ollama '+(state.ollama.installed?(state.ollama.running?'running':'installed'):'missing')+
         ' · chat model '+(state.ollama.downloaded?'stored':'not stored')+
         ' · SD server '+(state.image.installed?(state.image.running?'running':'installed'):'missing')+
         ' · SDXL '+(state.image.downloaded?'stored':'not stored')+
+        ' · TRELLIS.2 '+(mesh?(mesh.running?'running':mesh.downloaded?'3D ready':mesh.installed?'runtimes only':'missing'):'missing')+
         ' · '+state.jobs.filter(job=>job.phase==='running').length+' job(s) running'
     }catch{localStatus.textContent='Local AI status unavailable — start Companion.'}
   }
@@ -200,9 +244,11 @@ export function aiPanel(ctx){
       button('Install runtimes',()=>act('install'),'Download','secondary'),
       button('Download chat model',()=>act('pull'),'Box','secondary'),
       button('Download image model',()=>act('download'),'Image','secondary'),
+      button('Download 3D model',()=>act('download-mesh'),'Box','secondary'),
       button('Load chat',()=>act('load',{kind:'chat'}),'Play','secondary'),
       button('Load image',()=>act('load',{kind:'image'}),'Play','secondary'),
-      button('Unload models',async()=>{await act('unload',{kind:'chat'});await act('unload',{kind:'image'})},'Pause','secondary')))
+      button('Load 3D',()=>act('load',{kind:'mesh'}),'Play','secondary'),
+      button('Unload models',async()=>{for(const kind of ['chat','image','mesh'])await act('unload',{kind})},'Pause','secondary')))
   refreshLocal()
   say('Set the OpenAI-compatible endpoint and key in Settings → AI providers, then order anything.','note')
   return div('ai-panel',local,log,div('ai-composer',box,send),div('ai-image',imageBox,render,shot,reference))
