@@ -1,7 +1,26 @@
 import {clips as catalog,loadClip} from './clip.js'
+import {poseScenes,createPoseScene,previewClip} from './pose-scene.js'
 export const sequenceCatalog=catalog
 export const templateIds=Object.keys(catalog)
 export const playRate={min:.05,max:10,default:1}
+
+// Pose scenes sit beside the clip catalog: the same label/length metadata,
+// played through the same preview transport (see app/sequence-panel.js).
+const sceneFps=30
+export const poseSceneIds=Object.keys(poseScenes)
+export const poseSceneCatalog=Object.fromEntries(Object.entries(poseScenes).map(([id,scene])=>{
+  const length=scene.segments.reduce((total,seg)=>total+seg.seconds,0)
+  return [id,{label:scene.label,length,fps:sceneFps,
+    frames:Math.max(2,Math.ceil(length*sceneFps-1e-7)+1),
+    poses:[...new Set(scene.segments.map(seg=>seg.pose))]}]
+}))
+// Clip-shaped accessor: the scene compiled against caller-supplied configure
+// layout channels, adapted to the preview frame layout by previewClip().
+export function poseSceneClip(id,channels){
+  const scene=poseScenes[id]
+  if(!scene)throw new RangeError('Unknown pose scene: '+id)
+  return previewClip(createPoseScene(scene.segments,channels),channels,{id,label:scene.label,fps:poseSceneCatalog[id].fps})
+}
 const asset=(row,kind,custom)=>custom?.get(row)?.[kind]??catalog[row]?.[kind]
 export function sequenceInfo(bodyId,faceId,custom){
   const body=asset(bodyId,'body',custom),face=asset(faceId,'face',custom)
