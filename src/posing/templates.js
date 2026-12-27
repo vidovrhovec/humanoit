@@ -180,6 +180,13 @@ export const templates={asianReference:reference,asianFitted:fitted,kawaii,sitti
 // Lying positions rest on their feet. The posing engine runs the same
 // foot-leveling lock on them as on the standing weight-bearing poses.
 export const lyingFootIds=new Set(['supine','supineRelaxed','sideLying','prone','tallKneeling','reclinedPropped'])
+// Partner poses for the two-character scene: each lying position gets a
+// natural partner so "view in a scene" always opens a readable pair.
+export const lyingPartners=Object.freeze({
+  supine:'sideLying',sideLying:'supine',
+  supineRelaxed:'reclinedPropped',reclinedPropped:'supineRelaxed',
+  prone:'tallKneeling',tallKneeling:'prone',
+})
 export function templateFor(id){
   return Object.hasOwn(templates,id)?templates[id]:null
 }

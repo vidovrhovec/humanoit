@@ -13,7 +13,7 @@ import {createScenePreview,restFrame} from './scene-preview.js'
 import {DEMO_SCENE} from './scene-preview-demo.js'
 import {
   scenePoseChannels,createCharacterRig,createSurfaceGeometry,loadEpicBody,
-  snapshotFrame,applyFrame,anchorOffset,wrapTime,showFailure,
+  snapshotFrame,applyFrame,anchorOffset,wrapTime,showFailure,createSvgView,
 } from './scene-preview-page.js'
 
 // One posed character leaves as binary GLTF. The exporter hands back an
@@ -91,13 +91,14 @@ export async function startGlbspike(host,options={}){
     container.add(group)
     entry.group=group
   }
-  let render=null,renderer=null
+  let render=null,renderer=null,fallback=null,controls=null
   if(typeof host?.appendChild==='function'){
     // three r181 rethrows through its own catch parameter when context
-    // creation fails, so probe first and report a readable reason instead.
+    // creation fails, so probe first: no GPU gets the SVG skeleton view.
     const probe=document.createElement('canvas')
-    if(!probe.getContext('webgl2')&&!probe.getContext('webgl'))
-      throw new Error('WebGL is unavailable in this browser — open the scene on a GPU machine')
+    if(!probe.getContext('webgl2')&&!probe.getContext('webgl')){
+      fallback=createSvgView(host)
+    }else{
     renderer=new WebGLRenderer({antialias:true,alpha:true})
     const width=host.clientWidth||host.offsetWidth||640
     const height=host.clientHeight||host.offsetHeight||480
@@ -132,13 +133,14 @@ export async function startGlbspike(host,options={}){
     toggle.addEventListener('click',()=>{running=!running;toggle.textContent=running?'Pause':'Play'})
     scrub.addEventListener('input',()=>{paused=true;step(Number(scrub.value))})
     controls={toggle,scrub,label}
+    }
   }
   const schedule=options.schedule??(callback=>requestAnimationFrame(callback))
   const cancel=options.cancel??(handle=>cancelAnimationFrame(handle))
   const now=options.now??(()=>performance.now()/1000)
   const secondId=preview.characters[1]?.id
   const origin=now()
-  let stopped=false,handle,running=true,paused=false,controls=null
+  let stopped=false,handle,running=true,paused=false
   function step(seconds){
     if(stopped)return null
     const time=Number.isFinite(seconds)?seconds:0
@@ -160,6 +162,7 @@ export async function startGlbspike(host,options={}){
       (secondPlacement?.y??0)+(offset?.y??0),
       (secondPlacement?.z??0)+(offset?.z??0))
     const state={time,anchors:frame.anchors,offset,consumed}
+    if(fallback)fallback.draw(imported)
     render?.()
     if(typeof host?.render==='function')host.render(state)
     return state

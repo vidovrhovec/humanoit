@@ -17,9 +17,10 @@
 // page (AGENTS.md restricted assets).
 import {
   AmbientLight,Bone,BufferAttribute,BufferGeometry,DirectionalLight,Group,Matrix4,
-  MeshStandardMaterial,PerspectiveCamera,Scene,Skeleton,SkinnedMesh,WebGLRenderer,
+  MeshStandardMaterial,PerspectiveCamera,Scene,Skeleton,SkinnedMesh,Vector3,WebGLRenderer,
 } from 'three'
 import {configure} from '../posing/poses.js'
+import {templateFor} from '../posing/templates.js'
 import {createScenePreview,restFrame} from './scene-preview.js'
 import {DEMO_SCENE} from './scene-preview-demo.js'
 
@@ -152,6 +153,81 @@ export async function loadEpicBody(){
   return readEpic()
 }
 
+// Query-driven scene: ?poseA=supine&poseB=sideLying builds the same two-
+// character layout as the demo (B keeps the partner placement and the sole
+// contact anchor). Unknown, missing or empty ids return null so the caller
+// falls back to the demo scene.
+export function sceneFromQuery(search=''){
+  const params=new URLSearchParams(search)
+  const poseA=params.get('poseA')
+  const poseB=params.get('poseB')
+  if(!poseA||!poseB)return null
+  if(!templateFor(poseA)||!templateFor(poseB))return null
+  return {
+    version:0,
+    characters:[
+      {id:'ada',ref:'scene://a',
+        poses:[{pose:poseA,seconds:3}],
+        contactAnchors:[{a:'ada',b:'bo',partA:'foot_l',partB:'foot_l'}]},
+      {id:'bo',ref:'scene://b',
+        poses:[{pose:poseB,seconds:3}],
+        placement:{heading:Math.PI/2,x:0,y:0,z:0.45}},
+    ],
+    props:[],
+    events:[],
+  }
+}
+
+const SVG_NS='http://www.w3.org/2000/svg'
+const SKELETON_COLORS={ada:'#7fb4ff',bo:'#ffb47f'}
+
+// GPU-less fallback: project every bone link into a live SVG skeleton so the
+// playback stays visible on machines without WebGL — the same proof path the
+// QA harness uses, driven by the rigs of the running scene.
+export function createSvgView(host){
+  const svg=document.createElementNS(SVG_NS,'svg')
+  svg.setAttribute('width','960')
+  svg.setAttribute('height','600')
+  const background=document.createElementNS(SVG_NS,'rect')
+  background.setAttribute('width','100%')
+  background.setAttribute('height','100%')
+  background.setAttribute('fill','#14181c')
+  svg.append(background)
+  host.replaceChildren(svg)
+  const camera=new PerspectiveCamera(45,960/600,.05,60)
+  camera.position.set(2.6,1.7,3)
+  camera.lookAt(0,.7,0)
+  const point=new Vector3()
+  function draw(entries){
+    // The camera never enters the scene graph, so refresh its matrices by
+    // hand before projecting — otherwise every frame projects through the
+    // same stale transform and the skeleton freezes.
+    camera.updateMatrixWorld(true)
+    for(const node of Array.from(svg.children).slice(1))node.remove()
+    for(const entry of entries){
+      const color=SKELETON_COLORS[entry.group.name]??'#99aabb'
+      for(const bone of entry.bones){
+        const parent=bone.parent
+        if(!parent)continue
+        bone.getWorldPosition(point)
+        const near=point.clone().project(camera)
+        parent.getWorldPosition(point)
+        const far=point.clone().project(camera)
+        if(Math.abs(near.z)>1||Math.abs(far.z)>1)continue
+        const line=document.createElementNS(SVG_NS,'line')
+        line.setAttribute('x1',String((near.x*0.5+0.5)*960))
+        line.setAttribute('y1',String((0.5-near.y*0.5)*600))
+        line.setAttribute('x2',String((far.x*0.5+0.5)*960))
+        line.setAttribute('y2',String((0.5-far.y*0.5)*600))
+        line.setAttribute('stroke',color)
+        line.setAttribute('stroke-width','1.5')
+        svg.append(line)
+      }
+    }
+  }
+  return {draw,svg,camera}
+}
+
 // EC7 — a host's preview is retired when the host starts another one, so
 // no loop survives a replacement.
 const activePreviews=new WeakMap()
@@ -165,7 +241,7 @@ const activePreviews=new WeakMap()
 // observer. Returns {stop, step, preview, rigs, container, stopped}.
 export async function startScenePreview(host,options={}){
   activePreviews.get(host)?.stop()
-  const scene=options.scene??DEMO_SCENE
+  const scene=options.scene??sceneFromQuery(typeof location==='undefined'?'':location.search)??DEMO_SCENE
   // EC2 — a missing character pack rejects here; the page entry shows the
   // retry panel instead of a blank canvas.
   const surface=await (options.loadBody??loadEpicBody)()
@@ -197,13 +273,14 @@ export async function startScenePreview(host,options={}){
     container.add(rig.group)
     return rig
   })
-  let render=null,renderer=null
+  let render=null,renderer=null,fallback=null
   if(typeof host?.appendChild==='function'){
     // three r181 rethrows through its own catch parameter when context
-    // creation fails, so probe first and report a readable reason instead.
+    // creation fails, so probe first: no GPU gets the SVG skeleton view.
     const probe=document.createElement('canvas')
-    if(!probe.getContext('webgl2')&&!probe.getContext('webgl'))
-      throw new Error('WebGL is unavailable in this browser — open the scene on a GPU machine')
+    if(!probe.getContext('webgl2')&&!probe.getContext('webgl')){
+      fallback=createSvgView(host)
+    }else{
     renderer=new WebGLRenderer({antialias:true,alpha:true})
     const width=host.clientWidth||host.offsetWidth||640
     const height=host.clientHeight||host.offsetHeight||480
@@ -220,6 +297,7 @@ export async function startScenePreview(host,options={}){
     camera.position.set(2.6,1.7,3)
     camera.lookAt(0,.7,0)
     render=()=>renderer.render(world,camera)
+    }
   }
   const schedule=options.schedule??(callback=>requestAnimationFrame(callback))
   const cancel=options.cancel??(handle=>cancelAnimationFrame(handle))
@@ -253,6 +331,7 @@ export async function startScenePreview(host,options={}){
       (secondPlacement?.y??0)+(offset?.y??0),
       (secondPlacement?.z??0)+(offset?.z??0))
     const state={time,anchors:frame.anchors,offset,consumed}
+    if(fallback)fallback.draw(rigs)
     render?.()
     if(typeof host?.render==='function')host.render(state)
     return state

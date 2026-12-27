@@ -1,9 +1,12 @@
 import {createPortrait} from '../portrait/index.js'
+import {previewFiberCulling} from '../portrait/fiber-culling.js'
+import {hasWebgl} from '../platform/webgl.js'
 import * as T from 'three'
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
 import {smooth,extent} from '../math/mesh.js'
 
 export function preview(host,body) {
+  if(!hasWebgl())throw new Error('WebGL is unavailable in this browser — open the editor on a GPU machine')
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(26,1,.02,50)
   const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true})
   renderer.setPixelRatio(Math.min(devicePixelRatio,2))

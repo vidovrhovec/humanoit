@@ -18,6 +18,7 @@ const handlers={
   garmentImport:()=>import('./garment-import.js'),
   garmentBake:()=>import('./garment-bake.js'),
   headfit:()=>import('./headfit.js'),
+  scene:()=>import('./scene.js'),
   fit:()=>import('./fit.js')
 }
 const fitCleanups=new Set()

@@ -1,4 +1,5 @@
 import {previewFiberCulling} from '../portrait/fiber-culling.js'
+import {hasWebgl} from '../platform/webgl.js'
 import {suspendFiberInspection} from '../portrait/fiber-contact.js'
 import {suspendSkinInspection} from '../skin/motion.js'
 import {resolvePipeline} from './preview-pipelines.js'
@@ -74,6 +75,7 @@ export function syncComparisonPipeline(reference,appearance,pipeline){
 }
 
 export async function createStage(host,body,{panOnDrag=false,safeGraphics=false,onGraphics}={}){
+  if(!hasWebgl())throw new Error('WebGL is unavailable in this browser — open the editor on a GPU machine')
   const scene=new T.Scene()
   let camera=new T.PerspectiveCamera(20,1,.012,80)
   const renderer=new T.WebGLRenderer({antialias:!safeGraphics,alpha:true,powerPreference:'high-performance',preserveDrawingBuffer:true})

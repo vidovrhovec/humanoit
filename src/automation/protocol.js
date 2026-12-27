@@ -14,6 +14,7 @@ import {commands as sewing} from './sewing-protocol.js'
 import {commands as garmentImport} from './garment-import-protocol.js'
 import {commands as garmentBake} from './garment-bake-protocol.js'
 import {commands as headfit} from './headfit-protocol.js'
+import {commands as scene} from './scene-protocol.js'
 import {commands as fit} from './fit-protocol.js'
 import {mcpPorts} from '../../companion/ports.mjs'
 export const port=mcpPorts[0]
@@ -37,7 +38,7 @@ export const commands={
   ...group('garmentCapture',garmentCapture),...group('outfit',sewing),
   ...group('garmentImport',garmentImport),...group('garmentBake',garmentBake),
   ...group('wizard',wizard),...group('outfit',outfit),...group('groom',groom),
-  ...group('design',design),...group('faceGroom',faceGroom),
+  ...group('design',design),...group('faceGroom',faceGroom),...group('scene',scene),
   humanoit_inspect:{
     description:'Check access, active panel, hair and garment IDs and colors. No filenames or images.',
     inputSchema:z.strictObject({}),readOnly:true
