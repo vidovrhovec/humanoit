@@ -2,6 +2,7 @@ import {profileOffsets} from '../../survey/profile.js'
 import {neckSections} from '../../survey/neck.js'
 import {breastControls} from '../../epic/breasts.js'
 import {gluteControls} from '../../epic/glutes.js'
+import {genitalControls} from '../../epic/genitals.js'
 import {edgeSamples,outlineRows,probeEdges} from './outline.js'
 import {solve} from './solve.js'
 
@@ -17,14 +18,14 @@ const bands={
 }
 export const survey={...profileOffsets,...Object.fromEntries(neckSections.map(([id,label,max,,min=-max])=>[id,[label,min,max]]))}
 const shared={armProfile:'Upper arm profile',forearmProfile:'Forearm profile',deltoid:'Shoulder cap',posture:'Upper back',abdomen:'Abdomen',taper:'Waist taper'}
-const torso={breasts:breastControls,glutes:gluteControls}
+const torso={breasts:breastControls,glutes:gluteControls,genitals:genitalControls}
 function control(state,path){
   const [group,key]=path.split('.')
   const detail=state.detail
   if(key){
     const c=torso[group].find(c=>c.id===key)
     const values=['left','right'].map(side=>detail[group]?.[side]?.[key]??0)
-    return {path,label:(group==='breasts'?'Breast ':'Glute ')+c.label.toLowerCase(),suffix:c.unit,unit:c.unit==='%'?6:1,
+    return {path,label:(group==='breasts'?'Breast ':group==='genitals'?'Genital ':'Glute ')+c.label.toLowerCase(),suffix:c.unit,unit:c.unit==='%'?6:1,
       min:c.min-Math.min(...values),max:c.max-Math.max(...values),step:c.step,
       set(d,v){
         const obj=d[group]??={}
@@ -117,6 +118,10 @@ export async function fitProfile(ctx,state,views,baseline,support,progress,drag)
     if(!drag)for(const id of ['upper','lower','roundness']){
       const v=t.detail.glutes?.left?.[id]??0
       residual.push(Math.max(0,Math.abs(v)-70)*.12)
+    }
+    if(!drag)for(const id of ['size','projection','lift']){
+      const v=t.detail.genitals?.left?.[id]??0
+      residual.push(v*(id==='lift' ? .23 : .062))
     }
     return {model:m,residual}
   },()=>progress('Refining body contours'))

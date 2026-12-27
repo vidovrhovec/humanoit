@@ -9,6 +9,7 @@ import {supportFeet} from './auto-align/contact.js'
 import {pinned} from './fit-targets.js'
 import {gluteControls} from '../epic/glutes.js'
 import {breastControls} from '../epic/breasts.js'
+import {genitalControls} from '../epic/genitals.js'
 import {isRigged} from '../rig/schema.js'
 
 const color=e=>e.gap==null?'#adafb5':Math.abs(e.gap)<=4?'#51dfac':e.gap>0?'#ff695c':'#50bbff'
@@ -53,7 +54,7 @@ function limits(detail){
   for(const [id,[label,min,max]] of Object.entries(survey)){
     if([min,max].includes(detail.survey?.[id]))list.push(label)
   }
-  for(const [region,controls] of [['glutes',gluteControls],['breasts',breastControls]]){
+  for(const [region,controls] of [['glutes',gluteControls],['breasts',breastControls],['genitals',genitalControls]]){
     for(const c of controls)if(['left','right'].some(side=>[c.min,c.max].includes(detail[region]?.[side]?.[c.id])))
       list.push(region+' '+c.label.toLowerCase())
   }

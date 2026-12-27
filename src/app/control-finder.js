@@ -1,6 +1,7 @@
 import {Raycaster} from 'three'
 import {breastControls} from '../epic/breasts.js'
 import {gluteControls} from '../epic/glutes.js'
+import {genitalControls} from '../epic/genitals.js'
 import {localControls} from '../epic/sculpt.js'
 import {digitControls} from '../extremities/controls.js'
 import {overallSizes} from './parts.js'
@@ -11,7 +12,7 @@ import './control-finder.css'
 
 const hint='Hover to find controls · Click to hold · Esc to exit'
 const catalog={
-  breasts:breastControls,glutes:gluteControls,digits:digitControls,sizes:overallSizes,
+  breasts:breastControls,glutes:gluteControls,genitals:genitalControls,digits:digitControls,sizes:overallSizes,
   offsets:{...sculptOffsets,...Object.fromEntries(localControls.map(([id,...spec])=>[id,spec]))}
 }
 
@@ -21,6 +22,7 @@ function reveal(ctx,{tab,sub,id,region}){
   const group=ctx.body.controls.find(c=>c.id===id)?.group
   if(region==='glutes'||group==='Lower Torso')ctx.gluteTab=region?'shape':'measure'
   if(region==='breasts'||group==='Upper Torso')ctx.breastTab=region?'shape':'measure'
+  if(region==='genitals')ctx.gluteTab='shape'
   // Rebuild once, clearing the tool filter without reframing the camera.
   ctx.switchTab(tab,true,sub)
   const scope=region?$('.torso-controls[data-region="'+region+'"]',editor):editor
@@ -88,7 +90,7 @@ export function controlFinder(ctx,viewport,surface){
     menu.replaceChildren(div('finder-title',icon(lock?'Pin':'Focus'),title))
     for(const item of items){
       const row=button(item.label,()=>reveal(ctx,item),'','finder-item')
-      row.append(span('finder-source',item.region==='glutes'?'Glutes':item.region==='breasts'?'Breasts':item.tab==='Body'?item.sub:item.tab))
+      row.append(span('finder-source',item.region==='glutes'?'Glutes':item.region==='breasts'?'Breasts':item.region==='genitals'?'Genitals':item.tab==='Body'?item.sub:item.tab))
       menu.append(row)
     }
     menu.hidden=dot.hidden=false

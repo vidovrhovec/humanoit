@@ -8,6 +8,7 @@ import {localControls} from '../epic/sculpt.js'
 import {designControls,identityBase} from '../epic/design.js'
 import {breastControls,physicsControls,physicsSettings,regionSettings} from '../epic/breasts.js'
 import {gluteControls} from '../epic/glutes.js'
+import {genitalControls} from '../epic/genitals.js'
 import {digitControls} from '../extremities/controls.js'
 import {handFields,sourceHandDetail} from '../extremities/hand-detail.js'
 import {footFields,sourceFootDetail} from '../extremities/foot-detail.js'
@@ -230,18 +231,20 @@ export function controlCatalog(ctx,changes=[]){
         const survey=s.detail.survey??={}
         survey[id]=v
       })
-    if(!ctx.fixed)for(const [key,items] of [['breasts',breastControls],['glutes',gluteControls]]){
+    if(!ctx.fixed)for(const [key,items] of [['breasts',breastControls],['glutes',gluteControls],['genitals',genitalControls]]){
+      // The genital region has no physics cages; its rows skip the motion settings.
+      const physical=key!=='genitals'
       for(const side of sides)for(const c of items)
         add(key+'.'+side,key+' '+side,c,s.detail[key]?.[side]?.[c.id]??0,v=>{
           const shape=s.detail[key]??={}
-          shape.physics??=physicsSettings()
+          if(physical)shape.physics??=physicsSettings()
           const values=shape[side]??={}
           values[c.id]=v
           const next=regionSettings(shape,items)
           if(next)s.detail[key]=next
           else delete s.detail[key]
         })
-      for(const c of physicsControls)add(key+'.physics',key+' physics',{...c,min:0,max:100,unit:'%'},
+      if(physical)for(const c of physicsControls)add(key+'.physics',key+' physics',{...c,min:0,max:100,unit:'%'},
         s.detail[key]?.physics?.[c.id]??c.default,v=>{
           const shape=s.detail[key]??={}
           shape.physics=physicsSettings(shape.physics)
