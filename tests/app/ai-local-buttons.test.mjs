@@ -69,7 +69,7 @@ test('the local server buttons fill loopback defaults',async t=>{
   const pages=integrationPages(()=>{}).pages
   for(const [id,endpoint,model] of [
     ['aiChat','http://127.0.0.1:11434/v1','qwen3:14b'],
-    ['aiImage','http://127.0.0.1:8080/v1','sd-xl'],
+    ['aiImage','http://127.0.0.1:8080/v1','sd_xl_base_1.0.safetensors'],
   ]){
     const page=pages.find(p=>p.id===id)
     assert.ok(page,id+' page exists')

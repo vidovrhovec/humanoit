@@ -160,7 +160,7 @@ export function integrationPages(changed){
       false,{endpoint:'http://127.0.0.1:11434/v1',model:'qwen3:14b',key:'ollama'}),
     aiProvider('aiImage','AI image','Image endpoint (OpenAI-compatible)','Image API key','Image model',
       'OpenAI-compatible image generation. The AI tab renders reference images with this model. Local Stable Diffusion gives true text-to-image; see docs/ai-local.md.',
-      false,{endpoint:'http://127.0.0.1:8080/v1',model:'sd-xl',key:'localai'})
+      false,{endpoint:'http://127.0.0.1:8080/v1',model:'sd_xl_base_1.0.safetensors',key:'local'})
   ]
   // Search can select an integration page. Only the connect button may
   // open a pairing dialog, and no request timeout runs during installation.

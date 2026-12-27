@@ -1,27 +1,37 @@
 # Local AI models
 
-The AI tab and the AI provider settings speak plain OpenAI-compatible HTTP, so any server that implements `/v1/chat/completions` or `/v1/images/generations` works — including one running on this computer. The Companion makes the calls server-side, so keys stay on the machine and the browser never sees them.
+The AI tab and the AI provider settings speak plain OpenAI-compatible HTTP, so any server that implements `/v1/chat/completions` or `/v1/images/generations` works — including one running on this computer. The Companion makes the calls server-side, so keys stay on the machine and the browser never sees them. A local endpoint is **started on demand**: the first chat or render loads the model before the request leaves Companion.
+
+## The local manager
+
+Companion owns one directory, `~/.local/share/humanoit-ai` (override with `HUMANOIT_AI_HOME`):
+
+| Path | Contents |
+| --- | --- |
+| `bin/ollama` | Ollama runtime (MIT), served on port 11434 |
+| `sd/sd-server` | stable-diffusion.cpp server (MIT), served on port 8080 |
+| `models/checkpoints/` | `sd_xl_base_1.0.safetensors` (CreativeML OpenRAIL++-M) |
+| `logs/` | install and job logs |
+
+The AI tab carries the controls: **Install runtimes**, **Download chat model**, **Download image model**, **Load chat**, **Load image** and **Unload models**. Every action is a tracked background job, so the status line shows running jobs and progress. Unloading kills the server process and issues `ollama stop`, which frees VRAM; the next request loads again. When an image loads while the chat model is resident, Companion stops the chat model first — a 14B chat model and an SDXL diffusion model compete for the same GPU.
 
 ## Chat — Ollama
 
-Ollama (MIT) serves an OpenAI-compatible API on port 11434 and keeps a model library with GPU support (CUDA, Metal, Vulkan).
-
 ```
 ollama pull qwen3:14b
-ollama serve
 ```
 
-In **Settings → Integrations → AI chat** press **Use local server** (endpoint `http://127.0.0.1:11434/v1`, key `ollama`, model `qwen3:14b`) or type the same values. Any bearer string is accepted; the model field is the Ollama tag. The assistant answers the editor's JSON contract (`{"reply":…,"actions":[…]}`), so pick an instruct model of at least 8B parameters — `qwen3:14b`, `llama3.1:8b-instruct` or `mistral:7b-instruct` all follow it reliably; tiny models tend to drop the actions array.
+In **Settings → Integrations → AI chat** press **Use local server**: endpoint `http://127.0.0.1:11434/v1`, key `ollama` (any string), model `qwen3:14b`. Ollama serves `/v1/chat/completions` and `/v1/models` natively. The assistant answers the editor's JSON contract (`{"reply":…,"actions":[…]}`), so keep an instruct model of at least 8B parameters — `qwen3:14b`, `llama3.1:8b-instruct` or `mistral:7b-instruct` follow it reliably; tiny models tend to drop the actions array.
 
-## Images — LocalAI with Stable Diffusion
+## Images — stable-diffusion.cpp server
 
-LocalAI (MIT) serves `/v1/images/generations` on port 8080 with `stable-diffusion.cpp` backends, which is true text-to-image — unlike img2img-only checkpoints, which need a base picture first.
+`sd-server` exposes the OpenAI image endpoints (`/v1/images/generations`, `/v1/images/edits`, `/v1/models`) plus a native API with model management. Start it with the checkpoint and the model directory:
 
 ```
-local-ai --gallery stable-diffusion.cpp
+sd-server --listen-port 8080 --model-dir <ai-home>/models -m <ai-home>/models/checkpoints/sd_xl_base_1.0.safetensors
 ```
 
-In **Settings → Integrations → AI image** press **Use local server** (endpoint `http://127.0.0.1:8080/v1`, key `localai`) and set the model to the checkpoint LocalAI loaded. Weights and their terms: SD 1.5 and SDXL carry the CreativeML OpenRAIL++-M licence (free use, share-alike on derivatives), FLUX.1-schnell is Apache-2.0. Every rendered reference still carries the house style line from the AI tab.
+In **Settings → Integrations → AI image** press **Use local server**: endpoint `http://127.0.0.1:8080/v1`, key `local`, model `sd-cpp-local` (the name `/v1/models` reports once a model is configured). This is true text-to-image — unlike img2img-only checkpoints, which need a base picture first. Weights: SD 1.5 and SDXL carry the CreativeML OpenRAIL++-M licence; FLUX.1-schnell is Apache-2.0 and works the same way once its files sit in `models/checkpoints/`.
 
 ## Other local bridges
 
@@ -36,4 +46,4 @@ curl http://127.0.0.1:11434/v1/models
 curl http://127.0.0.1:8080/v1/models
 ```
 
-Both answers list what the server can serve. If an image model is missing from that list, the provider will answer `503`/`404` and the AI tab shows the provider's own message — the editor wraps provider outages as 502 only when the response is not usable JSON.
+Both answer with what the server can serve. If an image model is missing, the provider answers `503`/`500` and the AI tab shows the provider's own message — the editor wraps provider outages as 502 only when the response is not usable JSON. A `cudaMalloc out of memory` during a render means another process holds the GPU: unload the other model first (the Unload models button does both).

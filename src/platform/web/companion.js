@@ -20,7 +20,8 @@ const features={
   motion:['Motion prompts','Companion passes your prompts to a motion provider that you run on this computer. They are not sent to a Humanoit server.'],
   lips:['Lip texture generation','Companion uses your local settings. Generating a texture sends the chart to Google and can incur charges.'],
   mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.'],
-  ai:['AI providers','Companion forwards your chat and image prompts to the OpenAI-compatible endpoint you configured. Keys stay on this computer.']
+  ai:['AI providers','Companion forwards your chat and image prompts to the OpenAI-compatible endpoint you configured. Keys stay on this computer.'],
+  aiLocal:['Local AI servers','Companion installs Ollama and the Stable Diffusion server on this computer, downloads the models and loads or unloads them on request.']
 }
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],voice:['/api/voice/bake'],
@@ -29,6 +30,7 @@ const routes={
   motion:['/motion-prompt/status','/motion-prompt/motions'],
   keys:['/api/humanoit/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
   ai:['/api/humanoit/ai/chat','/api/humanoit/ai/image'],
+  aiLocal:['/api/humanoit/ai-local/status'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept','/api/forma-hair/shape','/api/forma-hair/poll',
     '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup']
 }

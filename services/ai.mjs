@@ -4,6 +4,7 @@
 // both with a Bearer key. Any OpenAI-compatible provider works (OpenAI,
 // OpenRouter, vLLM, llama.cpp server, Ollama's OpenAI layer, …).
 import {keyStore} from './api-keys.mjs'
+import {localAi} from './ai-local.mjs'
 
 const limit=64*1024
 
@@ -42,7 +43,7 @@ async function readBody(req){
   catch{throw new AiError('Expected a JSON body.')}
 }
 
-export function createAiService(fetcher=fetch,store=keyStore()){
+export function createAiService(fetcher=fetch,store=keyStore(),hooks={}){
   async function post(url,key,body){
     const response=await fetcher(url,{
       method:'POST',
@@ -57,6 +58,7 @@ export function createAiService(fetcher=fetch,store=keyStore()){
   async function chat(messages){
     const data=store.read()
     if(!data.aiChatKey)throw new AiError('AI chat key is not set — open Settings → AI providers.')
+    if(hooks.beforeChat)await hooks.beforeChat()
     const payload=await post(chatUrl(data.aiChatEndpoint),data.aiChatKey,
       {model:data.aiChatModel||'gpt-4o-mini',messages,temperature:0.4})
     const message=payload.choices?.[0]?.message
@@ -66,6 +68,7 @@ export function createAiService(fetcher=fetch,store=keyStore()){
   async function image(prompt){
     const data=store.read()
     if(!data.aiImageKey)throw new AiError('AI image key is not set — open Settings → AI providers.')
+    if(hooks.beforeImage)await hooks.beforeImage()
     const payload=await post(imageUrl(data.aiImageEndpoint),data.aiImageKey,
       {model:data.aiImageModel||'gpt-image-1',prompt,n:1})
     const first=payload.data?.[0]
@@ -106,6 +109,10 @@ export function aiMiddleware(service){
 }
 
 function setup({middlewares}){
-  middlewares.use('/api/humanoit/ai',aiMiddleware(createAiService()))
+  middlewares.use('/api/humanoit/ai',aiMiddleware(createAiService(fetch,keyStore(),{
+    // A local endpoint is started on demand so the first render also loads
+    // the model; cloud endpoints skip the hook entirely.
+    beforeChat:()=>localAi.load('chat'),
+    beforeImage:()=>localAi.load('image')})))
 }
 export const aiService={name:'humanoit-ai',configureServer:setup,configurePreviewServer:setup}

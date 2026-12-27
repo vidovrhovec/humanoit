@@ -81,6 +81,40 @@ export function aiPanel(ctx){
 
   send.onclick=()=>chat()
   render.onclick=()=>image()
+
+  // Local runtimes: install, model download, load and unload all run inside
+  // the Companion so the tab can drive them like any other editor action.
+  const localStatus=attr(info('Checking local AI servers…'),{role:'status'})
+  async function act(path,body){
+    try{
+      const response=await localFetch('aiLocal','/api/humanoit/ai-local/'+path,{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body??{})
+      },{interactive:false})
+      const result=await response.json().catch(()=>null)
+      say(result?.error?('Local AI: '+result.error):('Local AI: '+path+' done.'),result?.error?'error':'note')
+    }catch(error){say(error.message,'error')}
+    refreshLocal()
+  }
+  async function refreshLocal(){
+    try{
+      const response=await localFetch('aiLocal','/api/humanoit/ai-local/status',{interactive:false})
+      const state=await response.json()
+      localStatus.textContent='Ollama '+(state.ollama.installed?(state.ollama.running?'running':'installed'):'missing')+
+        ' · chat model '+(state.ollama.downloaded?'stored':'not stored')+
+        ' · SD server '+(state.image.installed?(state.image.running?'running':'installed'):'missing')+
+        ' · SDXL '+(state.image.downloaded?'stored':'not stored')+
+        ' · '+state.jobs.filter(job=>job.phase==='running').length+' job(s) running'
+    }catch{localStatus.textContent='Local AI status unavailable — start Companion.'}
+  }
+  const local=div('ai-local',info('Local AI servers'),localStatus,
+    div('ai-local-actions',
+      button('Install runtimes',()=>act('install'),'Download','secondary'),
+      button('Download chat model',()=>act('pull'),'Box','secondary'),
+      button('Download image model',()=>act('download'),'Image','secondary'),
+      button('Load chat',()=>act('load',{kind:'chat'}),'Play','secondary'),
+      button('Load image',()=>act('load',{kind:'image'}),'Play','secondary'),
+      button('Unload models',async()=>{await act('unload',{kind:'chat'});await act('unload',{kind:'image'})},'Pause','secondary')))
+  refreshLocal()
   say('Set the OpenAI-compatible endpoint and key in Settings → AI providers, then order anything.','note')
-  return div('ai-panel',log,div('ai-composer',box,send),div('ai-image',imageBox,render,shot))
+  return div('ai-panel',local,log,div('ai-composer',box,send),div('ai-image',imageBox,render,shot))
 }
