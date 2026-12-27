@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Euler,Quaternion} from 'three'
 import {parseScene,createSceneSample} from '../../src/motion/scene-schema.js'
-import {createScenePreview} from '../../src/motion/scene-preview.js'
+import {createScenePreview,restFrame} from '../../src/motion/scene-preview.js'
 import {DEMO_SCENE} from '../../src/motion/scene-preview-demo.js'
 import {lyingFootIds} from '../../src/posing/templates.js'
 import {contactDelta} from '../../src/posing/contact-pose.js'
@@ -112,6 +112,8 @@ const wideChannels={
   bo:{supineRelaxed:makeWide(3),sideLying:makeWide(4)},
 }
 
+// AC5/AC2 — no rest given: the conversion stays the verbatim previewClip
+// semantics (identity rest), joint by joint.
 test('The adapter converts both characters into preview frames (AC5)',()=>{
   const preview=createScenePreview(demo,{channels:wideChannels,jointNames:wideNames})
   assert.equal(preview.length,6)
@@ -151,6 +153,88 @@ test('The adapter converts both characters into preview frames (AC5)',()=>{
   for(const id of ['ada','bo'])finiteCheck(mid.characters[id].rotations,id,3)
   // EC6 — the wrap is exact.
   assert.deepEqual(preview.sample(0).characters.ada.rotations,preview.sample(6).characters.ada.rotations)
+})
+
+// Synthetic rest fixture (AGENTS.md): 342-joint rest positions and unit
+// rest quaternions — the same shape readEpic exposes (jointBase 3n,
+// jointRotation 4n). Positions stay in quarter-multiples so every midpoint
+// is exact in Float32; rotations are normalised Euler quaternions.
+const makeRest=seed=>{
+  const joints=new Float32Array(342*3)
+  for(let k=0;k<joints.length;k++)joints[k]=seed+0.25*(k%5)
+  const rotations=new Float32Array(342*4)
+  const q=new Quaternion()
+  for(let i=0;i<342;i++)
+    q.setFromEuler(new Euler(0.25*(i%3),0.5*(i%4),0.75*(i%5),'ZYX')).normalize().toArray(rotations,4*i)
+  return {joints,rotations}
+}
+
+// AC1 — the rest bind composes into every sampled frame: position = rest
+// position + channel translation, rotation = restQuat * quatFromEuler.
+test('createScenePreview composes the rest bind into frames (AC1)',()=>{
+  const rest=makeRest(2)
+  const preview=createScenePreview(demo,{channels:wideChannels,jointNames:wideNames,rest})
+  const frame=preview.sample(0)
+  // t=0 holds the first pose exactly: compose the expectation the same way
+  // the module does (Float32 rest values through the same three ops).
+  const pose=wideChannels.ada.supine
+  const euler=new Euler(0,0,0,'ZYX'),poseQuat=new Quaternion(),restQuat=new Quaternion()
+  for(const i of [0,1,17,341]){
+    const k=9*i
+    euler.set(pose[k+3],pose[k+4],pose[k+5],'ZYX')
+    poseQuat.setFromEuler(euler)
+    const expectedRot=new Float32Array(4)
+    restQuat.fromArray(rest.rotations,4*i).multiply(poseQuat).toArray(expectedRot,0)
+    assert.deepEqual(frame.characters.ada.rotations.subarray(4*i,4*i+4),expectedRot,'rotation joint '+i)
+    const expectedTr=Float32Array.from([rest.joints[3*i]+pose[k],rest.joints[3*i+1]+pose[k+1],rest.joints[3*i+2]+pose[k+2]])
+    assert.deepEqual(frame.characters.ada.translations.subarray(3*i,3*i+3),expectedTr,'translation joint '+i)
+    assert.deepEqual(frame.characters.ada.scales.subarray(3*i,3*i+3),
+      Float32Array.from([1+pose[k+6],1+pose[k+7],1+pose[k+8]]),'scale joint '+i)
+  }
+  // EC4 — unit rest inputs compose to unit-norm quaternions within Float32
+  // tolerance; no renormalisation is needed.
+  for(const id of ['ada','bo']){
+    const q=new Quaternion()
+    for(let i=0;i<342;i++){
+      q.fromArray(frame.characters[id].rotations,4*i)
+      assert.ok(Math.abs(q.length()-1)<1e-5,'non-unit composed rotation for '+id+' joint '+i)
+    }
+  }
+  // The sampler path composes identically to sample().
+  const samplerFrame=preview.characters[0].sampler()(0)
+  assert.deepEqual(samplerFrame.rotations,frame.characters.ada.rotations)
+  assert.deepEqual(samplerFrame.translations,frame.characters.ada.translations)
+})
+
+// AC4 groundwork — the neutral bind frame comes from the same rest source,
+// as independent copies with unit scales.
+test('restFrame returns the neutral frame from the rest (AC4)',()=>{
+  const rest=makeRest(2)
+  const frame=restFrame(rest)
+  assert.equal(frame.rotations.length,342*4)
+  assert.equal(frame.translations.length,342*3)
+  assert.equal(frame.scales.length,342*3)
+  assert.deepEqual(frame.translations,Float32Array.from(rest.joints))
+  assert.deepEqual(frame.rotations,Float32Array.from(rest.rotations))
+  for(const v of frame.scales)assert.equal(v,1)
+  // Independent copies: mutating the rest source afterwards does not leak in.
+  rest.joints[0]=99
+  assert.equal(frame.translations[0],makeRest(2).joints[0])
+})
+
+// AC3/EC2/EC3 — rest validation is up front: wrong lengths or non-finite
+// values throw RangeError before any sampling, and a rest object missing
+// its arrays throws too (EC5 — no silent identity fallback).
+test('Rest lengths and values are validated up front (AC3, EC2, EC3)',()=>{
+  const rest=makeRest(2)
+  assert.throws(()=>createScenePreview(demo,{channels:wideChannels,jointNames:wideNames,rest:{joints:new Float32Array(342*3-9),rotations:rest.rotations}}),RangeError)
+  assert.throws(()=>createScenePreview(demo,{channels:wideChannels,jointNames:wideNames,rest:{joints:rest.joints,rotations:new Float32Array(342*4-4)}}),RangeError)
+  assert.throws(()=>createScenePreview(demo,{channels:wideChannels,jointNames:wideNames,rest:{}}),RangeError)
+  const nonFinite=Float32Array.from(rest.joints);nonFinite[5]=NaN
+  assert.throws(()=>createScenePreview(demo,{channels:wideChannels,jointNames:wideNames,rest:{joints:nonFinite,rotations:rest.rotations}}),/finite/)
+  const badQuat=Float32Array.from(rest.rotations);badQuat[3]=Infinity
+  assert.throws(()=>createScenePreview(demo,{channels:wideChannels,jointNames:wideNames,rest:{joints:rest.joints,rotations:badQuat}}),/finite/)
+  assert.throws(()=>createScenePreview(demo,{channels:wideChannels,jointNames:wideNames,rest:{joints:undefined,rotations:undefined}}),RangeError)
 })
 
 test('Per-character samplers wrap and stay finite (AC5, EC6)',()=>{
