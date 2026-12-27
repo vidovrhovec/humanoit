@@ -67,9 +67,11 @@ const supine={
     ...lyingTorso,
     neck_01:[-3,0,0],neck_02:[-2,0,0],head:[-4,0,0],
     ...lyingArms,
+    // Legs straight; ankles plantar-flexed deep enough that the heels,
+    // not the thighs, become the lowest contact on every preset.
     thigh_l:[0,0,0],thigh_r:[0,0,0],
     calf_l:[0,0,0],calf_r:[0,0,0],
-    foot_l:[0,0,4],foot_r:[0,0,4]
+    foot_l:[0,0,-110],foot_r:[0,0,-110]
   }
 }
 const supineRelaxed={
@@ -79,10 +81,11 @@ const supineRelaxed={
     ...lyingTorso,
     neck_01:[-3,0,0],neck_02:[-2,0,0],head:[-4,0,0],
     ...lyingArms,
-    // Knees bent and lifted, heels resting on the support.
+    // Knees bent and lifted, heels resting on the support. Deep ankle
+    // plantar-flexion puts the heels at the lowest contact plane.
     thigh_l:[0,0,42],thigh_r:[0,0,42],
     calf_l:[0,0,-80],calf_r:[0,0,-80],
-    foot_l:[0,0,-18],foot_r:[0,0,-18]
+    foot_l:[0,0,-100],foot_r:[0,0,-100]
   }
 }
 const sideLying={
@@ -100,8 +103,11 @@ const sideLying={
     index_01_l:[0,0,-4],middle_01_l:[0,0,-3],ring_01_l:[0,0,-3],pinky_01_l:[0,0,-5],
     thumb_01_r:[2,-6,-2],thumb_02_r:[0,0,-3],
     index_01_r:[0,0,-4],middle_01_r:[0,0,-3],ring_01_r:[0,0,-3],pinky_01_r:[0,0,-5],
-    thigh_l:[0,8,-4],thigh_r:[0,8,-4],
-    calf_l:[0,5,-20],calf_r:[0,5,-20],
+    // Knees folded side-lying, upper leg adducted toward the point where
+    // both feet reach the support (the crossing differs per preset, so the
+    // foot lock still closes a small residual gap by draping one leg).
+    thigh_l:[0,-13,-30],thigh_r:[0,8,-30],
+    calf_l:[0,5,-60],calf_r:[0,5,-60],
     foot_l:[0,0,-4],foot_r:[0,0,-4]
   }
 }
@@ -141,10 +147,12 @@ const tallKneeling={
     index_01_l:[0,0,-4],middle_01_l:[0,0,-3],ring_01_l:[0,0,-3],pinky_01_l:[0,0,-5],
     thumb_01_r:[2,-6,-2],thumb_02_r:[0,0,-3],
     index_01_r:[0,0,-4],middle_01_r:[0,0,-3],ring_01_r:[0,0,-3],pinky_01_r:[0,0,-5],
-    // Shins flat on the support, knees under the hips, ankles pointed back.
+    // Shins flat on the support, knees under the hips, ankles pointed
+    // back. 65 degrees keeps the foot region at the knee contact plane;
+    // deeper breaks lift the soles off the support.
     thigh_l:[0,0,-4],thigh_r:[0,0,-4],
     calf_l:[0,0,-90],calf_r:[0,0,-90],
-    foot_l:[0,0,90],foot_r:[0,0,90]
+    foot_l:[0,0,65],foot_r:[0,0,65]
   }
 }
 const reclinedPropped={
@@ -169,6 +177,9 @@ const reclinedPropped={
   }
 }
 export const templates={asianReference:reference,asianFitted:fitted,kawaii,sitting,supine,supineRelaxed,sideLying,prone,tallKneeling,reclinedPropped}
+// Lying positions rest on their feet. The posing engine runs the same
+// foot-leveling lock on them as on the standing weight-bearing poses.
+export const lyingFootIds=new Set(['supine','supineRelaxed','sideLying','prone','tallKneeling','reclinedPropped'])
 export function templateFor(id){
   return Object.hasOwn(templates,id)?templates[id]:null
 }

@@ -5,6 +5,7 @@ import {skinForShape} from './skin.js'
 import {segmentMotion} from './segment-motion.js'
 export {loadPoseSkin} from './skin.js'
 import {configure,poseIds} from './poses.js'
+import {lyingFootIds} from './templates.js'
 import {createCorrectives} from './correctives.js'
 import {prepareFootLock} from './legs.js'
 import {createClearance} from './clearance.js'
@@ -27,6 +28,9 @@ export function createPoser(data,corrections){
   const parent=new Quaternion(),d=new Float64Array(9*count),t=new Vector3(),r=new Quaternion(),s=new Vector3(),inv=new Matrix4()
   const angles=configure(data),correct=createCorrectives(corrections)
   const clearance=createClearance(data),control=d.slice(),lock=prepareFootLock(data)
+  // Foot-region vertices, the support contact the lying poses rest on.
+  const contact=[]
+  for(let k=0;k<data.anchor.length;k+=3)if(data.anchor[k+1]<.13)contact.push(k+1)
   const segment=segmentDrivers&&segmentMotion(segmentDrivers)
   let local
   function forward(rest){
@@ -115,7 +119,8 @@ export function createPoser(data,corrections){
       }
       solve()
       if(active){
-        const lockFoot=supports&&options.lockFeet!==false&&lock(rest,result,control)
+        // Lying positions rest on their feet too; the lock levels them.
+        const lockFoot=(supports||lyingFootIds.has(poseId))&&options.lockFeet!==false&&lock(rest,result,control)
         const adjust=poseId!=='sitting'&&clearance.placeArms(positions,joints,control)
         if(adjust||lockFoot||manual.length){
           for(const [k,r] of manual)control[k]+=r
@@ -127,8 +132,14 @@ export function createPoser(data,corrections){
       }
     }
     if(options.ground===false)return result
+    // Lying positions rest on their feet: pin the foot region rather than
+    // any incidental low vertex, so the intended contact defines y=0.
     let floor=Infinity
-    for(let i=1;i<positions.length;i+=3)floor=Math.min(floor,positions[i])
+    if(lyingFootIds.has(poseId)&&contact.length){
+      for(const k of contact)floor=Math.min(floor,positions[k])
+    }else{
+      for(let i=1;i<positions.length;i+=3)floor=Math.min(floor,positions[i])
+    }
     if(floor){
       if(result.localTRS)local[1]-=floor
       for(let i=1;i<positions.length;i+=3)positions[i]-=floor
