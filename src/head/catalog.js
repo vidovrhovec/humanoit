@@ -108,7 +108,11 @@ export const faces=[
   ['puff','Puff cheeks','Mouth','mouthCheekBlow'],
   ['jawOpen','Open jaw','Jaw','jawOpen'],
   ['jawShift','Shift jaw','Jaw','jawRight','jawLeft'],
-  ['jawFwd','Jaw forward','Jaw','jawFwd']
+  ['jawFwd','Jaw forward','Jaw','jawFwd'],
+  ['tongueOut','Tongue out','Mouth','tongueOut'],
+  ['tongueWide','Widen tongue','Mouth','tongueWide'],
+  ['tongueRight','Tongue to one side','Mouth','tongueRight'],
+  ['tears','Tear flow','Eyes',['eyeWiden',.22],['eyeRelax',.18]]
 ]
 const signed=new Set(['lookX','lookY','jawShift'])
 export const expressions=faces.map(([id,label,group])=>def(id,label,group,signed.has(id)?-1:0,1,.01))
@@ -122,6 +126,13 @@ export const allExpressionPresets={
   concern:{label:'Concern',values:{browInner:.65,browDown:.26,frown:.47}},
   blink:{label:'Blink',values:{blink:1}},
   teeth:{label:'Show teeth',values:{smile:.48,upperLip:.52,lowerLip:.57,jawOpen:.21}},
+  lick:{label:'Lick',values:{tongueOut:.85,tongueWide:.3,upperLip:.35,jawOpen:.22,lipContact:.25,cheekRaise:.15}},
+  pain:{label:'Pain',values:{browInner:.8,browDown:.45,squint:.5,frown:.45,jawOpen:.3,upperLip:.25,wrinkle:.35,blink:.35}},
+  fear:{label:'Fear',values:{browInner:.7,browRaise:.55,widen:.7,stretch:.45,funnel:.25,blink:.25,jawOpen:.12}},
+  tears:{label:'Tears',values:{tears:.8,browInner:.55,browRaise:.25,widen:.3,frown:.25,lowerLip:.15}},
+  drool:{label:'Drool',values:{jawOpen:.45,tongueOut:.25,lowerLip:.3,tears:.15,lipContact:.2}},
+  kiss:{label:'Kiss',values:{lipContact:.8,purse:.5,cheekRaise:.2}},
+  angry:{label:'Angry',values:{browDown:.7,corrugatorL:.6,corrugatorR:.6,squint:.35,frown:.3,jawFwd:.2}},
 }
 export const expressionPresets=allExpressionPresets
 export const toothModes=[

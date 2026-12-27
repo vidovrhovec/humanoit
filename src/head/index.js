@@ -373,7 +373,10 @@ export async function loadHead(data,options={}){
       const part=(lo,hi)=>p.subarray(3*lo,hi===undefined?p.length:3*hi)
       const dentition=dentalSettings(settings,dentalField)
       cached={brows:settings.anatomy,scale:fittedHeadScale(settings.scale),anchor:part(0,HEAD),teeth:part(HEAD,LEFT),eyeLeft:part(LEFT,RIGHT),eyeRight:part(RIGHT,LIDS),
-        dentition:{...dentition,closedFrame},lashes:part(LIDS),lashStyle:settings.lashes??'default',inspectTeeth,raw,layout}
+        dentition:{...dentition,closedFrame},lashes:part(LIDS),lashStyle:settings.lashes??'default',inspectTeeth,raw,layout,
+        // Tear flow rides the lacrimal film: the eye overlays read this
+        // scalar to lift the tear-film opacity (eye-accessories tearBoost).
+        tears:Math.min(1,Math.max(0,(typeof settings.expression==='string'?expressionPresets[settings.expression]?.values?.tears:settings.expression?.tears)??0))}
       if(settings.faceFidelity===true){
         cached.faceFidelity=true
         if(!cheeks.has(delta))cheeks.set(delta,cheekCorrective(resting,mirror))

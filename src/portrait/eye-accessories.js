@@ -162,6 +162,11 @@ function source(look,key){
   const m=materialSlot(look,key)
   if(eyeGraph(key,m?.source))return m
 }
+// Tear flow lifts the lacrimal film: the expression scalar becomes a
+// multiplier on the slot strength so a crying face keeps a visible film.
+export function tearBoost(tears){
+  return 1+4*Math.min(1,Math.max(0,tears??0))
+}
 export function eyeOverlays(group){
   const v=new T.Vector3(),forward=new T.Matrix4(),inverse=new T.Matrix4()
   let shell,tear,previous,previousLeft,previousRight,points
@@ -176,7 +181,8 @@ export function eyeOverlays(group){
     const occlusion=show&&source(look,'EyeShell'),fluid=show&&source(look,'LacrimalFluid')
     if(occlusion&&!shell)shell=layer(group,'Eye shell',data.shell,shellLayer())
     if(fluid&&!tear&&tearNormal)tear=layer(group,'Tear film',data.tear,tearLayer())
-    shell?.show(occlusion);tear?.show(fluid)
+    shell?.show(occlusion)
+    tear?.show(fluid&&{...fluid,strength:(fluid.strength??1)*tearBoost(head?.tears)})
     if(!occlusion&&!fluid)return
     const {anchor,eyeLeft,eyeRight,layout}=head
     if(previous!==anchor||previousLeft!==eyeLeft||previousRight!==eyeRight){
