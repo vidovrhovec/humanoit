@@ -4,6 +4,7 @@
 // (Float32Array, 9 floats per joint) — this module never compiles rig data.
 import {poseIds} from '../posing/poses.js'
 import {lyingFootIds} from '../posing/templates.js'
+import {Euler,Quaternion} from 'three'
 
 // Same shape as routines.js ease: clamp, then t*t*(3-2*t). Zero derivative
 // at both endpoints, which is what makes every segment seam — including the
@@ -38,6 +39,7 @@ export function createPoseScene(segments,channels){
   }
   return {
     length,
+    poses,
     sampler(){
       return function sample(t){
         if(!Number.isFinite(t))throw new RangeError('Scene time must be finite: '+t)
@@ -51,6 +53,58 @@ export function createPoseScene(segments,channels){
         const a=chans[i],b=chans[(i+1)%chans.length]
         const out=new Float32Array(n)
         for(let j=0;j<n;j++)out[j]=a[j]+w*(b[j]-a[j])
+        return out
+      }
+    }
+  }
+}
+
+// The preview frame layout is fixed by take.js: 342 joints, four quaternion
+// components per joint, three translation components and 263 facial values.
+// The configure layout is nine floats per joint — offsets 0–2 translation,
+// 3–5 ZYX Euler radians, 6–8 scale deltas (posing/index.js, motion/retarget.js).
+const previewJoints=342,faceWidth=263,previewFps=30
+
+// Adapt a scene built by createPoseScene into the clip shape the preview
+// transport consumes: {id, length, fps, frames, body, sampler(options)}. The
+// sampler yields {raw, rotations, translations, scales} in the frame layout,
+// cyclically wrapped like the scene itself, reusing one output object per
+// sampler exactly like clip.js. Non-finite time propagates the scene's
+// RangeError ('Scene time must be finite').
+export function previewClip(scene,channels,{id='pose-scene',label=id,fps=previewFps}={}){
+  const poses=scene?.poses
+  if(!Array.isArray(poses)||!poses.length)throw new RangeError('Pose scene needs segments')
+  if(!channels||typeof channels!=='object')throw new RangeError('Pose scene needs a channels map')
+  for(const pose of poses){
+    if(!Object.hasOwn(channels,pose))throw new RangeError('Missing pose channels: '+pose)
+  }
+  const size=channels[poses[0]]?.length
+  if(!Number.isInteger(size)||size%9!==0)throw new RangeError('Pose channels must hold nine floats per joint: '+size)
+  const joints=size/9
+  if(joints!==previewJoints)throw new RangeError('Pose scene channels describe '+joints+' joints; the preview layout holds '+previewJoints)
+  for(const pose of poses)if(channels[pose].length!==size)throw new RangeError('Pose channel arrays must share one length: '+pose)
+  const frames=Math.max(2,Math.ceil(scene.length*fps-1e-7)+1)
+  const sample=scene.sampler()
+  const rotations=new Float32Array(joints*4),translations=new Float32Array(joints*3)
+  const scales=new Float32Array(joints*3),raw=new Float32Array(faceWidth)
+  const out={raw,rotations,translations,scales}
+  const euler=new Euler(0,0,0,'ZYX'),rotation=new Quaternion()
+  return {
+    id,length:scene.length,fps,frames,
+    body:{asset:label,fps,frames,length:scene.length},
+    sampler(options){
+      const names=options?.rig?.jointNames
+      if(names&&names.length!==joints)throw new RangeError('Preview rig has '+names.length+' joints; the scene channels describe '+joints)
+      return seconds=>{
+        const pose=sample(seconds)
+        for(let i=0;i<joints;i++){
+          const k=9*i
+          euler.set(pose[k+3],pose[k+4],pose[k+5],'ZYX')
+          rotation.setFromEuler(euler).toArray(rotations,4*i)
+          const t=3*i
+          translations[t]=pose[k];translations[t+1]=pose[k+1];translations[t+2]=pose[k+2]
+          scales[t]=1+pose[k+6];scales[t+1]=1+pose[k+7];scales[t+2]=1+pose[k+8]
+        }
         return out
       }
     }

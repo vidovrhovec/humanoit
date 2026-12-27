@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {smoothstep,createPoseScene,poseScenes} from '../../src/motion/pose-scene.js'
+import {smoothstep,createPoseScene,poseScenes,previewClip} from '../../src/motion/pose-scene.js'
 import {poseIds} from '../../src/posing/poses.js'
 import {lyingFootIds} from '../../src/posing/templates.js'
 
@@ -153,4 +153,112 @@ test('Repeated sampler and sample calls are independent (EC8)',()=>{
   assert.notEqual(r2[0],99,'shared scratch buffer aliasing')
   assert.deepEqual(r3,r2)
   assert.deepEqual(first(1),r2)
+})
+
+// Synthetic preview-width fixture (AGENTS.md): the preview layout holds 342
+// joints, so the adapter needs 342×9 = 3078 channel floats. Rotation slots
+// (offsets 3–5) carry small deterministic angles; everything stays finite.
+const wide=seed=>{
+  const a=new Float32Array(342*9)
+  for(let i=0;i<a.length;i++)a[i]=seed+.0025*(i%342)
+  return a
+}
+const zeros=()=>new Float32Array(342*9)
+const wideChannels={a:wide(0),b:wide(.5),c:wide(1)}
+const wideScene=createPoseScene(
+  [{pose:'a',seconds:2},{pose:'b',seconds:3},{pose:'c',seconds:5}],
+  wideChannels
+)
+const wideLength=wideScene.length
+const rig342={jointNames:Array.from({length:342},(_,i)=>'joint_'+String(i).padStart(3,'0'))}
+
+test('The adapter emits the preview frame layout with unit quaternions (AC2)',()=>{
+  const clip=previewClip(wideScene,wideChannels,{id:'wide',label:'Wide scene'})
+  assert.equal(clip.id,'wide')
+  assert.equal(clip.length,wideLength)
+  assert.equal(clip.fps,30)
+  assert.equal(clip.frames,Math.ceil(wideLength*30-1e-7)+1)
+  assert.equal(clip.body.asset,'Wide scene')
+  const sample=clip.sampler({rig:rig342})
+  for(const t of [0,2,5,wideLength-.001,wideLength,wideLength+1,-1]){
+    const pose=sample(t)
+    assert.equal(pose.rotations.length,342*4,'rotation width at t='+t)
+    assert.equal(pose.translations.length,342*3,'translation width at t='+t)
+    assert.equal(pose.raw.length,263,'raw width at t='+t)
+    assert.deepEqual(pose.raw,new Float32Array(263),'raw must stay zeroed at t='+t)
+    for(let i=0;i<342;i++){
+      const q=pose.rotations.subarray(4*i,4*i+4)
+      for(const v of q)assert.ok(Number.isFinite(v),'non-finite rotation at t='+t+', joint '+i)
+      assert.ok(Math.abs(Math.hypot(q[0],q[1],q[2],q[3])-1)<1e-5,'non-unit quaternion at t='+t+', joint '+i)
+      const tr=pose.translations.subarray(3*i,3*i+3)
+      for(const v of tr)assert.ok(Number.isFinite(v),'non-finite translation at t='+t+', joint '+i)
+    }
+  }
+})
+
+test('Configure radians become ZYX Euler quaternions (OQ3)',()=>{
+  const zeroScene=createPoseScene([{pose:'a',seconds:2}],{a:zeros()})
+  const flat=previewClip(zeroScene,{a:zeros()}).sampler()(.5)
+  for(let i=0;i<342;i++)assert.deepEqual([...flat.rotations.subarray(4*i,4*i+4)],[0,0,0,1],'zero channels must give identity')
+  const angled=zeros();angled[3]=Math.PI/2
+  const scene=createPoseScene([{pose:'a',seconds:2}],{a:angled})
+  const pose=previewClip(scene,{a:angled}).sampler()(0)
+  // Joint 0 rotated pi/2 about local X under ZYX order: (sin(pi/4),0,0,cos(pi/4)).
+  assert.ok(Math.abs(pose.rotations[0]-Math.SQRT1_2)<1e-5)
+  assert.ok(Math.abs(pose.rotations[3]-Math.SQRT1_2)<1e-5)
+  assert.equal(pose.rotations[1],0)
+  assert.equal(pose.rotations[2],0)
+})
+
+test('Scene time wraps cyclically through the adapter (AC4, EC4)',()=>{
+  const clip=previewClip(wideScene,wideChannels,{id:'wide'})
+  const sample=clip.sampler({rig:rig342})
+  const at=t=>{const p=sample(t);return [...p.rotations,...p.translations]}
+  assert.deepEqual(at(0),at(wideLength),'t = length must equal t = 0')
+  assert.deepEqual(at(-0.5),at(wideLength-0.5),'negative time must wrap')
+  assert.deepEqual(at(2*wideLength),at(0),'two full laps must equal the start')
+  let prev=Infinity
+  for(const eps of [.05,.005]){
+    const gap=maxDiff(at(wideLength-eps),at(eps))
+    assert.ok(gap<prev,'wrap gap does not shrink with eps')
+    prev=gap
+  }
+  assert.ok(prev<1e-3,'wrap gap did not converge through the adapter')
+  for(const t of [0,wideLength,-wideLength,2*wideLength,1e6]){
+    const pose=sample(t)
+    for(const v of pose.rotations)assert.ok(Number.isFinite(v),'non-finite rotation at t='+t)
+    for(const v of pose.translations)assert.ok(Number.isFinite(v),'non-finite translation at t='+t)
+  }
+})
+
+test('Non-finite time propagates the scene RangeError through the adapter (EC2)',()=>{
+  const sample=previewClip(wideScene,wideChannels).sampler()
+  assert.throws(()=>sample(NaN),RangeError)
+  assert.throws(()=>sample(Infinity),RangeError)
+})
+
+test('Joint-count mismatches fail deterministically (EC3)',()=>{
+  // The two-joint scene channels describe 2 joints, not the preview's 342.
+  assert.throws(()=>previewClip(scene,channels,{id:'small'}),/342/)
+  assert.throws(()=>previewClip(wideScene,wideChannels,{id:'wide'}).sampler({rig:{jointNames:['pelvis','head']}}),/Preview rig/)
+  // A channel count that is not a multiple of nine is rejected too.
+  const odd=new Float32Array(21)
+  assert.throws(()=>previewClip(createPoseScene([{pose:'a',seconds:1}],{a:odd}),{a:odd}),/nine floats per joint/)
+})
+
+test('A single-segment scene plays through the adapter without NaN (EC5)',()=>{
+  const solo=wide(1)
+  const scene=createPoseScene([{pose:'c',seconds:6}],{c:solo})
+  const sample=previewClip(scene,{c:solo}).sampler({rig:rig342})
+  for(const t of [0,1.5,3,5.999,-0.5,6.3,12]){
+    const pose=sample(t)
+    for(const v of pose.rotations)assert.ok(Number.isFinite(v),'non-finite rotation at t='+t)
+    for(const v of pose.translations)assert.ok(Number.isFinite(v),'non-finite translation at t='+t)
+  }
+})
+
+test('Missing or empty channels name the pose through the adapter (EC1)',()=>{
+  assert.throws(()=>previewClip(wideScene,{a:wide(0),b:wide(.5)}),/Missing pose channels: c/)
+  assert.throws(()=>previewClip(wideScene,{}),RangeError)
+  assert.throws(()=>previewClip(wideScene,null),RangeError)
 })
