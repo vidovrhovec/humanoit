@@ -6,7 +6,8 @@ const entries={
   body:()=>import('./main.js'),
   lab:()=>import('./lab.js'),
   face:()=>import('./precision/studio.js'),
-  scene:()=>import('./motion/scene-preview-page.js')
+  scene:()=>import('./motion/scene-preview-page.js'),
+  glbSpike:()=>import('./motion/scene-glb-spike.js')
 }
 async function start(){
   const entry=document.querySelector('#app[data-entry]').dataset.entry

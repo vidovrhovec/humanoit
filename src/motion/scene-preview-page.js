@@ -146,7 +146,8 @@ export function createCharacterRig(surface,options={}){
 
 // The browser path: one readEpic surface for both characters. Imported
 // lazily so node tests never pull the character pack machinery (AC4).
-async function loadEpicBody(){
+// Shared with the GLB spike page so both entries load the same body.
+export async function loadEpicBody(){
   const {readEpic}=await import('../epic/archive.js')
   return readEpic()
 }
