@@ -77,6 +77,65 @@ export function integrationPages(changed){
       dirty:()=>Object.keys(patch()).length>0,patch,show,input,
       invalid:()=>!remove&&!/^[!-~]{0,1024}$/.test(input.value.trim())}
   }
+  // OpenAI-compatible providers carry endpoint + key + model, not just a key.
+  function aiProvider(id,title,endpointName,keyName,modelName,help,enabledByDefault=false){
+    const input=attr(h('input'),{type:'password',id:'humanoit-'+id+'-key',autocomplete:'off',spellcheck:false,maxlength:1024})
+    const endpoint=attr(h('input'),{type:'text',id:'humanoit-'+id+'-endpoint',autocomplete:'off',spellcheck:false,maxlength:300})
+    const model=attr(h('input'),{type:'text',id:'humanoit-'+id+'-model',autocomplete:'off',spellcheck:false,maxlength:128})
+    const label=attr(h('label','',keyName+' API key'),{for:input.id})
+    const endpointLabel=attr(h('label','',endpointName),{for:endpoint.id})
+    const modelLabel=attr(h('label','',modelName),{for:model.id})
+    const status=span('key-status')
+    const message=attr(info(''),{role:'status'})
+    const retry=button('Try again',()=>load(true),web?'Link2':'RefreshCw','secondary')
+    let remove=false
+    const removeButton=button('Remove',()=>{remove=!remove;update();changed()},'','link')
+    const enabled=toggle('Enable '+title,enabledByDefault,()=>{update();changed()},'provider-switch')
+    const flags={[id+'Enabled']:enabled.querySelector('input')}
+    const checked=key=>saved[key]??(key===id+'Enabled'?enabledByDefault:true)
+    const content=div('settings-keys',
+      div('provider-state',enabled,info(help)),
+      div('key-field',div('split',endpointLabel,status),div('split',endpoint,removeButton)),
+      div('key-field',div('split',label),div('split',input)),
+      div('key-field',div('split',modelLabel),div('split',model)),
+      message,retry)
+    const fields=[endpoint,input,model]
+    for(const field of fields)field.oninput=()=>{update();changed()}
+    function update(){
+      const active=flags[id+'Enabled'].checked
+      for(const [key,box] of Object.entries(flags))box.disabled=!saved||(!active&&key!==id+'Enabled')
+      for(const field of fields)field.disabled=!saved||remove
+      removeButton.hidden=!saved?.[id+'Key']&&!saved?.[id+'Endpoint']
+      removeButton.textContent=remove?'Undo':'Remove'
+      status.textContent=remove?'Remove on save':input.value.trim()?'Update on save':saved?.[id+'Key']?'Saved':saved?'Not set':''
+      endpoint.placeholder=saved?.[id+'Endpoint']?'Stored — paste to replace':'https://api.example.com/v1'
+      input.placeholder=!saved?(retry.hidden?'':retry.lastElementChild.textContent):saved[id+'Key']?'Paste to replace':'Paste API key'
+      model.placeholder=saved?.[id+'Model']?'Stored — paste to replace':'model name'
+    }
+    function show(text,canRetry=false){
+      message.textContent=text
+      retry.hidden=!canRetry
+      retry.lastElementChild.textContent=companionEnabled('keys')?'Try again':companionEnabled('connection')?'Load settings':'Connect companion'
+      if(saved)for(const [key,box] of Object.entries(flags))box.checked=checked(key)
+      update()
+    }
+    function patch(){
+      const changes={}
+      if(!saved)return changes
+      if(remove){changes[id+'Endpoint']=null;changes[id+'Key']=null;changes[id+'Model']=null}
+      else{
+        if(endpoint.value.trim())changes[id+'Endpoint']=endpoint.value.trim()
+        if(input.value.trim())changes[id+'Key']=input.value.trim()
+        if(model.value.trim())changes[id+'Model']=model.value.trim()
+      }
+      for(const [key,box] of Object.entries(flags))if(box.checked!==checked(key))changes[key]=box.checked
+      return changes
+    }
+    show('')
+    return {id,title,content,load,fields:[],account:true,aliases:'openai compatible endpoint key model '+title,
+      dirty:()=>Object.keys(patch()).length>0,patch,show,input,
+      invalid:()=>!remove&&!fields.every(field=>/^[!-~]{0,1024}$/.test(field.value.trim()))}
+  }
   const pages=[
     provider('gemini','Nano Banana','Gemini',[
       ['geminiHair','Hair designs','Generate hairstyle concepts and additional views in Hair Studio.'],
@@ -87,7 +146,11 @@ export function integrationPages(changed){
       ['tripoMulti','Multi-view jobs','Build a 3D hairstyle or New Human scan from several angles.']
     ],'Turning this off pauses job checks. Jobs already submitted may still finish and incur charges.'),
     provider('meshy','Meshy','Meshy',[],
-      'Allow optional paid single-image mesh jobs in Hair Studio. SAFE-Hair remains local and is the default.',false)
+      'Allow optional paid single-image mesh jobs in Hair Studio. SAFE-Hair remains local and is the default.',false),
+    aiProvider('aiChat','AI chat','Chat endpoint (OpenAI-compatible)','Chat API key','Chat model',
+      'Any OpenAI-compatible chat provider (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama). The AI tab sends your orders through it and drives the editor with the returned actions.'),
+    aiProvider('aiImage','AI image','Image endpoint (OpenAI-compatible)','Image API key','Image model',
+      'OpenAI-compatible image generation. The AI tab renders reference images with this model.')
   ]
   // Search can select an integration page. Only the connect button may
   // open a pairing dialog, and no request timeout runs during installation.

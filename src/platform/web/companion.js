@@ -19,7 +19,8 @@ const features={
   hair:['Hair generation','SAFE-Hair processes portraits on this computer. Nano Banana sends your prompt and any reference image to Google. Meshy sends the selected image to Meshy. These services can incur charges.'],
   motion:['Motion prompts','Companion passes your prompts to a motion provider that you run on this computer. They are not sent to a Humanoit server.'],
   lips:['Lip texture generation','Companion uses your local settings. Generating a texture sends the chart to Google and can incur charges.'],
-  mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.']
+  mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.'],
+  ai:['AI providers','Companion forwards your chat and image prompts to the OpenAI-compatible endpoint you configured. Keys stay on this computer.']
 }
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],voice:['/api/voice/bake'],
@@ -27,6 +28,7 @@ const routes={
   projects:['/api/humanoit/projects','/api/humanoit/projects/hairstyles'],
   motion:['/motion-prompt/status','/motion-prompt/motions'],
   keys:['/api/humanoit/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
+  ai:['/api/humanoit/ai/chat','/api/humanoit/ai/image'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept','/api/forma-hair/shape','/api/forma-hair/poll',
     '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup']
 }
