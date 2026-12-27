@@ -11,6 +11,14 @@ import {localFetch} from '../platform/companion.js'
 // otherwise — the house look for scene references.
 const STYLE='soft studio light, neutral backdrop, full-body nude reference, clean anatomy, no props'
 
+// Companion wraps provider outages as 502; surface the provider's own text
+// so the user sees "no servers for this model" instead of a bare status.
+async function failure(response,label){
+  const body=await response.json().catch(()=>null)
+  const detail=body?.error?.message||body?.error?.error?.message||body?.error||body?.message||''
+  return label+' ('+response.status+')'+(typeof detail==='string'&&detail?': '+detail.slice(0,200):'.')
+}
+
 export function systemPrompt(){
   const operations=Object.keys(commands).map(name=>'- '+name).join('\n')
   return 'You are the Humanoit editor assistant. The user orders changes in plain language; you answer with JSON: {"reply":string,"actions":[{"name":operation,"args":object}]}. Operations available:\n'+operations+'\nUse actions whenever the editor must change (pose, shape, pose scene, capture, export). Otherwise answer only in "reply". Mention the image model when the user asks for a picture.'
@@ -42,7 +50,7 @@ export function aiPanel(ctx){
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({messages:[{role:'system',content:systemPrompt()},{role:'user',content:text}]})
       },{interactive:false})
-      if(!response.ok)throw Error('Chat provider failed ('+response.status+').')
+      if(!response.ok)throw Error(await failure(response,'Chat provider failed'))
       const result=await response.json()
       say(result.content||'(no reply)','ai')
       for(const call of result.toolCalls??[]){
@@ -62,7 +70,7 @@ export function aiPanel(ctx){
         headers:{'Content-Type':'application/json'},
         body:JSON.stringify({prompt:[text||'character reference',STYLE].join(', ')})
       },{interactive:false})
-      if(!response.ok)throw Error('Image provider failed ('+response.status+').')
+      if(!response.ok)throw Error(await failure(response,'Image provider failed'))
       const payload=await response.json()
       if(typeof payload.image!=='string')throw Error('Image provider returned no image.')
       shot.src=payload.image
