@@ -1,6 +1,63 @@
 import {gluteControls,gluteSettings} from '../epic/glutes.js'
 import {breastControls,breastSettings,physicsControls,physicsSettings} from '../epic/breasts.js'
+import {genitalControls,genitalSettings} from '../epic/genitals.js'
 import {button,choose,div,fmt,slider,span,toggle} from './ui.js'
+
+// The genital region shares the slider/reset machinery but owns no physics
+// cages, so it stacks inside the lower torso shape view without a toggle.
+function genitalSection(ctx,updateReadings){
+  const key='genitals',label='Genital',validate=genitalSettings
+  const side=ctx.genitalSide??'both'
+  const sides=side==='both'?['left','right']:[side]
+  const get=(which,id)=>ctx.s.detail[key]?.[which]?.[id]??0
+  const select=choose('Genital side',[['both','Both'],['left','Left'],['right','Right']],side,k=>{
+    ctx.genitalSide=k;ctx.panel(true)
+  })
+  const reset=button('Reset',()=>ctx.edit(s=>{
+    const base=ctx.origin.state.detail[key]
+    if(side==='both'){
+      if(base)s.detail[key]=structuredClone(base)
+      else delete s.detail[key]
+    }else{
+      const shape=s.detail[key]??={}
+      if(base?.[side])shape[side]={...base[side]}
+      else delete shape[side]
+      if(!validate(shape))delete s.detail[key]
+    }
+  }),'RotateCcw','link','Reset genital shape for the selected side')
+  ctx.watch(()=>{
+    const scope=shape=>side==='both'?shape:shape?.[side]
+    reset.disabled=JSON.stringify(scope(ctx.s.detail[key]))===JSON.stringify(scope(ctx.origin.state.detail[key]))
+    reset.title='Reset genital shape to '+ctx.resetLabel
+  })
+  const controls=genitalControls.map(c=>{
+    const read=()=>sides.reduce((sum,k)=>sum+get(k,c.id),0)/sides.length
+    const set=(v,phase)=>ctx.edit(s=>{
+      const shape=s.detail[key]??={}
+      for(const k of sides)(shape[k]??={})[c.id]=v
+      const result=validate(shape)
+      if(result)s.detail[key]=result
+      else delete s.detail[key]
+    },phase,{torso:key,updateReadings})
+    const row=slider(ctx,c,read,set,{
+      inspect:{side},aria:label+' '+c.label.toLowerCase(),tip:c.tip,ends:ctx.showEnds,
+      actual:()=>side==='both'&&get('left',c.id)!==get('right',c.id)?'Mixed':'',
+      saved:s=>sides.map(k=>s.detail[key]?.[k]?.[c.id]??0),
+      restore:base=>ctx.edit(s=>{
+        const shape=s.detail[key]??={}
+        for(const k of sides)(shape[k]??={})[c.id]=base.detail[key]?.[k]?.[c.id]??0
+        const result=validate(shape)
+        if(result)s.detail[key]=result
+        else delete s.detail[key]
+      })
+    })
+    row.dataset.search='genitals genital '+c.label
+    return row
+  })
+  const group=div('genital-controls',div('breast-tools',select,reset),...controls)
+  group.dataset.region=key
+  return group
+}
 
 export function torsoPanel(ctx,measurements,pin,factor,lower){
   const key=lower?'glutes':'breasts',label=lower?'Glute':'Breast'
@@ -115,9 +172,10 @@ export function torsoPanel(ctx,measurements,pin,factor,lower){
     })
     fabric.push(tailored,tension)
   }
+  const genital=lower?genitalSection(ctx,updateReadings):null
   const body=div('torso-controls',switcher,
     div('torso-measures',measurements),
-    div('breast-controls',div('breast-tools',select,reset),...controls,readings,div('breast-tools',enable,preview),group,...fabric))
+    div('breast-controls',div('breast-tools',select,reset),...controls,readings,div('breast-tools',enable,preview),group,...fabric,...(genital?[genital]:[])))
   body.dataset.region=key
   body.dataset.page=ctx[tab]??'measure'
   return body
