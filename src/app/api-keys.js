@@ -78,7 +78,7 @@ export function integrationPages(changed){
       invalid:()=>!remove&&!/^[!-~]{0,1024}$/.test(input.value.trim())}
   }
   // OpenAI-compatible providers carry endpoint + key + model, not just a key.
-  function aiProvider(id,title,endpointName,keyName,modelName,help,enabledByDefault=false){
+  function aiProvider(id,title,endpointName,keyName,modelName,help,enabledByDefault=false,local=null){
     const input=attr(h('input'),{type:'password',id:'humanoit-'+id+'-key',autocomplete:'off',spellcheck:false,maxlength:1024})
     const endpoint=attr(h('input'),{type:'text',id:'humanoit-'+id+'-endpoint',autocomplete:'off',spellcheck:false,maxlength:300})
     const model=attr(h('input'),{type:'text',id:'humanoit-'+id+'-model',autocomplete:'off',spellcheck:false,maxlength:128})
@@ -90,6 +90,13 @@ export function integrationPages(changed){
     const retry=button('Try again',()=>load(true),web?'Link2':'RefreshCw','secondary')
     let remove=false
     const removeButton=button('Remove',()=>{remove=!remove;update();changed()},'','link')
+    // Local runtimes (Ollama, LocalAI) answer on loopback ports with any
+    // bearer string; one click fills the loopback endpoint and a model tag.
+    const localButton=local&&button('Use local server',()=>{
+      endpoint.value=local.endpoint;model.value=local.model
+      if(!input.value.trim())input.value=local.key
+      update();changed()
+    },'Monitor','secondary')
     const enabled=toggle('Enable '+title,enabledByDefault,()=>{update();changed()},'provider-switch')
     const flags={[id+'Enabled']:enabled.querySelector('input')}
     const checked=key=>saved[key]??(key===id+'Enabled'?enabledByDefault:true)
@@ -98,6 +105,7 @@ export function integrationPages(changed){
       div('key-field',div('split',endpointLabel,status),div('split',endpoint,removeButton)),
       div('key-field',div('split',label),div('split',input)),
       div('key-field',div('split',modelLabel),div('split',model)),
+      div('split',message,localButton),
       message,retry)
     const fields=[endpoint,input,model]
     for(const field of fields)field.oninput=()=>{update();changed()}
@@ -148,9 +156,11 @@ export function integrationPages(changed){
     provider('meshy','Meshy','Meshy',[],
       'Allow optional paid single-image mesh jobs in Hair Studio. SAFE-Hair remains local and is the default.',false),
     aiProvider('aiChat','AI chat','Chat endpoint (OpenAI-compatible)','Chat API key','Chat model',
-      'Any OpenAI-compatible chat provider (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama). The AI tab sends your orders through it and drives the editor with the returned actions.'),
+      'Any OpenAI-compatible chat provider (OpenAI, OpenRouter, vLLM, llama.cpp, Ollama). The AI tab sends your orders through it and drives the editor with the returned actions.',
+      false,{endpoint:'http://127.0.0.1:11434/v1',model:'qwen3:14b',key:'ollama'}),
     aiProvider('aiImage','AI image','Image endpoint (OpenAI-compatible)','Image API key','Image model',
-      'OpenAI-compatible image generation. The AI tab renders reference images with this model.')
+      'OpenAI-compatible image generation. The AI tab renders reference images with this model. Local Stable Diffusion gives true text-to-image; see docs/ai-local.md.',
+      false,{endpoint:'http://127.0.0.1:8080/v1',model:'sd-xl',key:'localai'})
   ]
   // Search can select an integration page. Only the connect button may
   // open a pairing dialog, and no request timeout runs during installation.
