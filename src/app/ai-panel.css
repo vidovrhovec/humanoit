@@ -1,0 +1,26 @@
+/* The AI tab lives inside a ~324px inspector, so anything wide must shrink.
+   The generated reference is 1024px natively and used to be clipped by the
+   panel edge with no way to see the rest of it. */
+.ai-panel{display:flex;flex-direction:column;gap:8px;min-width:0;padding:9px var(--gap) 10px}
+.ai-panel .ai-image,.ai-panel .ai-log,.ai-panel .ai-local{display:flex;flex-direction:column;gap:6px;min-width:0}
+.ai-panel .ai-image input{width:100%;min-width:0}
+.ai-panel .ai-shot,.ai-panel img{display:block;width:100%;max-width:100%;height:auto;max-height:52vh;object-fit:contain;border-radius:6px;border:1px solid var(--line);background:var(--fill);cursor:zoom-in}
+.ai-panel img[hidden]{display:none}
+.ai-panel .ai-shot-tools{display:flex;gap:6px;flex-wrap:wrap}
+.ai-panel .ai-local{max-height:190px;overflow:auto}
+.ai-panel .ai-local .ai-local-actions{display:flex;flex-wrap:wrap;gap:6px}
+.ai-panel .ai-log{max-height:44vh;overflow:auto;gap:4px}
+.ai-panel .ai-line{margin:0;font-size:11.5px;line-height:1.45;word-break:break-word}
+.ai-panel .ai-line .hint{margin:0}
+.ai-panel .ai-user .hint{color:var(--text)}
+.ai-panel .ai-action .hint{color:var(--accent)}
+.ai-panel .ai-error .hint{color:#ff8a7a}
+.ai-panel .ai-composer{display:flex;flex-direction:column;gap:6px}
+.ai-panel .ai-composer textarea{width:100%;min-width:0;resize:vertical}
+
+/* Full-size reference: the whole 1024px frame on the viewport, scrollable
+   when the window is smaller than the image. */
+.ai-zoom{position:fixed;inset:0;z-index:100001;display:flex;align-items:center;justify-content:center;
+  padding:24px;background:#0b0c0fd8;cursor:zoom-out}
+.ai-zoom img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;border-radius:8px;
+  box-shadow:0 12px 44px #0009}

@@ -6,6 +6,7 @@ import {attr,button,div,h,info} from './ui.js'
 import {commands} from '../automation/protocol.js'
 import {runEditorCommand} from '../automation/editor.js'
 import {localFetch} from '../platform/companion.js'
+import './ai-panel.css'
 
 // Every rendered reference carries this style line unless the order says
 // otherwise — the house look for scene references. The framing words matter:
@@ -21,8 +22,22 @@ async function failure(response,label){
 }
 
 export function systemPrompt(){
-  const operations=Object.keys(commands).map(name=>'- '+name).join('\n')
-  return 'You are the Humanoit editor assistant. The user orders changes in plain language; you answer with JSON: {"reply":string,"actions":[{"name":operation,"args":object}]}. Operations available:\n'+operations+'\nUse actions whenever the editor must change (pose, shape, pose scene, capture, export). Otherwise answer only in "reply". Mention the image model when the user asks for a picture.'
+  const operations=Object.entries(commands).map(([name,tool])=>{
+    const first=String(tool.description??'').split('. ')[0].slice(0,110)
+    return '- '+name+(first?': '+first:'')
+  }).join('\n')
+  return 'You are the Humanoit editor assistant. The user orders changes in plain language. Answer ONLY with JSON, no prose, no code fences: {"reply":string,"actions":[{"name":operation,"args":object}]}.\n'+
+    'Operations (name: what it does):\n'+operations+'\n'+
+    'Rules:\n'+
+    '- Use actions whenever the editor must change (pose, expression, pose scene, capture, export). Put what you tell the user in "reply".\n'+
+    '- Pose examples: {"name":"humanoit_scene","args":{"poseA":"supine"}} opens the two-character scene preview; '+
+    '{"name":"humanoit_list_controls","args":{"query":"pose."}} finds joint sliders; '+
+    '{"name":"humanoit_set_controls","args":{"controls":{"pose.spine_03.x":-10}}} turns a joint.\n'+
+    '- Face expressions: {"name":"humanoit_list_controls","args":{"query":"expression"}} then '+
+    '{"name":"humanoit_set_controls","args":{"controls":{"expression.tongueOut":0.8,"expression.tears":0.6}}}.\n'+
+    '- Never claim an edit ran unless it is in "actions". If the order is only a question, answer in "reply" with an empty actions list.\n'+
+    '- Ask for the missing value instead of guessing when a slider ID or pose name is unknown.\n'+
+    '- Mention the image model when the user asks for a picture.'
 }
 
 function describe(outcome){
@@ -30,35 +45,107 @@ function describe(outcome){
   catch{return 'done'}
 }
 
+// Models answer the contract in "content" (a chat provider may also return
+// native tool_calls). Both shapes become the same action list, and the bare
+// JSON is never shown as reply text.
+export function parseReply(content){
+  const text=String(content??'').trim()
+  const candidates=[text]
+  const fenced=text.match(/```(?:json)?\s*([\s\S]*?)```/i)
+  if(fenced)candidates.push(fenced[1].trim())
+  const start=text.indexOf('{'),end=text.lastIndexOf('}')
+  if(start>=0&&end>start)candidates.push(text.slice(start,end+1))
+  for(const candidate of candidates){
+    try{
+      const parsed=JSON.parse(candidate)
+      if(parsed&&typeof parsed==='object'&&('actions' in parsed||'reply' in parsed)){
+        const actions=Array.isArray(parsed.actions)?parsed.actions.filter(action=>action&&typeof action.name==='string'):[]
+        return {reply:typeof parsed.reply==='string'?parsed.reply:'',actions}
+      }
+    }catch{}
+  }
+  return {reply:text,actions:[]}
+}
+
 export function aiPanel(ctx){
+  // The AI tab is a full control surface, so capture and project files are
+  // granted the same way the MCP session grants them; the model sees the
+  // command's own rejection when a permission is missing.
+  const options={files:true,capture:true}
   const log=div('ai-log')
   const say=(text,kind)=>log.append(div('ai-line ai-'+(kind??'note'),info(text)))
   const box=attr(h('textarea'),{rows:'3','aria-label':'AI order',placeholder:'Order something — e.g. "pose her supine and render a nude reference"'})
   const send=button('Send',()=>chat(),'Bot','primary')
   const imageBox=attr(h('input'),{type:'text','aria-label':'Image prompt',placeholder:'Image prompt (nude reference by default)'})
   const render=button('Render reference',()=>image(),'Image','secondary')
-  const shot=attr(h('img'),{alt:'Generated reference'})
+  const shot=attr(h('img'),{alt:'Generated reference',class:'ai-shot'})
   shot.hidden=true
+  // The inspector is ~324px wide while the render is 1024px. Click opens the
+  // full frame; the download keeps the bytes for a New Human reference.
+  const zoom=()=>{
+    if(!shot.src)return
+    const overlay=div('ai-zoom',attr(h('img'),{src:shot.src,alt:'Generated reference'}))
+    const close=()=>overlay.remove()
+    overlay.onclick=close
+    const onKey=event=>{if(event.key==='Escape'){close();window.removeEventListener('keydown',onKey)}}
+    window.addEventListener('keydown',onKey)
+    document.body.append(overlay)
+  }
+  shot.onclick=zoom
+  const download=button('Download',()=>{
+    if(!shot.src)return
+    const link=attr(h('a'),{href:shot.src,download:'humanoit-reference.png'})
+    document.body.append(link);link.click();link.remove()
+  },'Download','secondary')
+  const zoomButton=button('Open full size',zoom,'Expand','secondary')
+  const reference=div('ai-shot-tools',zoomButton,download)
+  reference.hidden=true
 
   async function chat(){
     const text=box.value.trim()
     if(!text)return
     box.value=''
     say(text,'user')
+    // One corrective round: when a command rejects (wrong args, missing
+    // version) the model gets the exact error and may fix its call.
+    let messages=[{role:'system',content:systemPrompt()},{role:'user',content:text}]
+    const done=new Set()
     try{
-      const response=await localFetch('ai','/api/humanoit/ai/chat',{
-        method:'POST',
-        headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({messages:[{role:'system',content:systemPrompt()},{role:'user',content:text}]})
-      },{interactive:false})
-      if(!response.ok)throw Error(await failure(response,'Chat provider failed'))
-      const result=await response.json()
-      say(result.content||'(no reply)','ai')
-      for(const call of result.toolCalls??[]){
-        const name=call.function?.name
-        say('→ '+name,'action')
-        const args=JSON.parse(call.function?.arguments??'{}')
-        say('   '+describe(await runEditorCommand(ctx,'control',name,args,{})),'action')
+      for(let round=0;round<2;round++){
+        const response=await localFetch('ai','/api/humanoit/ai/chat',{
+          method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({messages})
+        },{interactive:false})
+        if(!response.ok)throw Error(await failure(response,'Chat provider failed'))
+        const result=await response.json()
+        const parsed=parseReply(result.content)
+        const actions=parsed.actions.concat((result.toolCalls??[]).map(call=>{
+          try{return {name:call.function?.name,args:JSON.parse(call.function?.arguments??'{}')}}
+          catch{return {name:call.function?.name,args:{}}}
+        }).filter(action=>typeof action.name==='string'))
+        if(parsed.reply)say(parsed.reply,'ai')
+        if(!actions.length&&!parsed.reply)say('(no reply)','ai')
+        const failures=[]
+        for(const action of actions){
+          // The repair round may repeat a call that already succeeded.
+          const key=action.name+'|'+JSON.stringify(action.args??{})
+          if(done.has(key))continue
+          say('→ '+action.name,'action')
+          try{
+            const outcome=await runEditorCommand(ctx,'control',action.name,action.args??{},options)
+            done.add(key)
+            say('   '+describe(outcome),'action')
+          }catch(error){
+            // A rejected action reads as a failure, never as a silent done.
+            say('   failed: '+error.message,'error')
+            failures.push(action.name+': '+error.message)
+          }
+        }
+        if(!failures.length||round)break
+        say('Retrying with the failure message…','note')
+        messages=[...messages,{role:'assistant',content:JSON.stringify({reply:parsed.reply,actions})},
+          {role:'user',content:'These actions failed: '+failures.join('; ')+'. Fix the arguments or say what is missing. Answer with JSON only.'}]
       }
     }catch(error){say(error.message,'error')}
   }
@@ -76,7 +163,8 @@ export function aiPanel(ctx){
       if(typeof payload.image!=='string')throw Error('Image provider returned no image.')
       shot.src=payload.image
       shot.hidden=false
-      say('Reference rendered.','ai')
+      reference.hidden=false
+      say('Reference rendered — click the image to open the full frame.','ai')
     }catch(error){say(error.message,'error')}
   }
 
@@ -117,5 +205,5 @@ export function aiPanel(ctx){
       button('Unload models',async()=>{await act('unload',{kind:'chat'});await act('unload',{kind:'image'})},'Pause','secondary')))
   refreshLocal()
   say('Set the OpenAI-compatible endpoint and key in Settings → AI providers, then order anything.','note')
-  return div('ai-panel',local,log,div('ai-composer',box,send),div('ai-image',imageBox,render,shot))
+  return div('ai-panel',local,log,div('ai-composer',box,send),div('ai-image',imageBox,render,shot,reference))
 }

@@ -3,7 +3,7 @@
 // directory. Install, model download, load and unload are tracked background
 // jobs so the editor can drive them and the AI tab can show progress.
 import {spawn} from 'node:child_process'
-import {createWriteStream,existsSync,mkdirSync,renameSync} from 'node:fs'
+import {createWriteStream,existsSync,mkdirSync,readFileSync,readdirSync,renameSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 
@@ -131,10 +131,36 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
   async function unload(kind){
     const child=children.get(kind)
     children.delete(kind)
+    let stopped=!!child
     child?.kill('SIGTERM')
+    // A server started by an earlier Companion is still answering; its
+    // weights hold VRAM until the process leaves, so find and stop it too.
+    if(!child&&await probe(kind==='chat'?'http://127.0.0.1:'+CHAT_PORT+'/api/tags':'http://127.0.0.1:'+IMAGE_PORT+'/v1/models'))
+      stopped=stray(kind==='chat'?paths.ollama:paths.server,kind==='chat'?'serve':null)||stopped
     // An external serve keeps the model resident; stop it so VRAM frees.
     if(kind==='chat'&&existsSync(paths.ollama))start('chat-unload',paths.ollama,['stop',CHAT_MODEL])
-    return {unloaded:!!child||kind==='chat',kind}
+    return {unloaded:stopped||kind==='chat',kind}
+  }
+  // Linux-only best effort: find a process whose argv contains our binary.
+  function stray(binary,marker){
+    try{
+      for(const pid of readdirSync('/proc')){
+        if(!/^\d+$/.test(pid)||Number(pid)===process.pid)continue
+        try{
+          const argv=readFileSync('/proc/'+pid+'/cmdline','utf8').split('\0')
+          if(!argv.some(part=>part===binary||part.startsWith(binary)))continue
+          if(marker&&!argv.includes(marker))continue
+          process.kill(Number(pid),'SIGTERM')
+          return true
+        }catch{}
+      }
+    }catch{}
+    return false
+  }
+  // Companion exit must not leave a model holding the GPU.
+  function shutdown(){
+    for(const child of children.values())try{child.kill('SIGTERM')}catch{}
+    children.clear()
   }
   async function status(){
     const models=await chatModels()
@@ -146,7 +172,7 @@ export function createAiLocal({fetcher=fetch,spawner=spawn,paths=aiLocalPaths()}
       jobs:[...jobs.values()],
     }
   }
-  return {install,pullChat,downloadImage,load,unload,status,paths}
+  return {install,pullChat,downloadImage,load,unload,status,paths,shutdown}
 }
 
 // One manager per Companion process: the AI proxy and the ai-local routes

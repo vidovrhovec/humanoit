@@ -2,12 +2,18 @@
 // when the server falls back to its 512 default.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {registerHooks} from 'node:module'
 import {mkdtemp,rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {keyStore} from '../../services/api-keys.mjs'
-import {createAiService} from '../../services/ai.mjs'
-import {STYLE} from '../../src/app/ai-panel.js'
+
+registerHooks({resolve(specifier,context,next){
+  if(/\.css$/.test(specifier))return {url:'data:text/javascript,export default {}',format:'module',shortCircuit:true}
+  return next(specifier,context)
+}})
+const {keyStore}=await import('../../services/api-keys.mjs')
+const {createAiService}=await import('../../services/ai.mjs')
+const {STYLE}=await import('../../src/app/ai-panel.js')
 
 async function fixture(t){
   const dir=await mkdtemp(join(tmpdir(),'humanoit-ai-size-'))

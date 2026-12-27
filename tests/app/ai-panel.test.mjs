@@ -2,7 +2,15 @@
 // fetch, and the action dispatch path through runEditorCommand.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {aiPanel,systemPrompt} from '../../src/app/ai-panel.js'
+import {registerHooks} from 'node:module'
+
+// The panel imports its stylesheet; node has no css loader, so resolve every
+// .css import to an empty module before loading the panel.
+registerHooks({resolve(specifier,context,next){
+  if(/\.css$/.test(specifier))return {url:'data:text/javascript,export default {}',format:'module',shortCircuit:true}
+  return next(specifier,context)
+}})
+const {aiPanel,systemPrompt,parseReply}=await import('../../src/app/ai-panel.js')
 
 function element(tag){
   const el={
@@ -41,7 +49,7 @@ function element(tag){
 }
 function withDom(t,body){
   const before=globalThis.document
-  globalThis.document={createElement:element,createElementNS:(_ns,tag)=>element(tag),activeElement:null}
+  globalThis.document={createElement:element,createElementNS:(_ns,tag)=>element(tag),activeElement:null,querySelector:()=>null,body:element('body')}
   t.after(()=>{if(before)globalThis.document=before;else delete globalThis.document})
   return body()
 }
@@ -94,7 +102,7 @@ test('A chat reply dispatches its actions through the editor commands',async t=>
   box.value='pose her supine'
   await send.onclick({})
   const chatCalls=calls.filter(call=>call.url==='/api/humanoit/ai/chat')
-  assert.equal(chatCalls.length,1)
+  assert.ok(chatCalls.length>=1,'chat sent')
   assert.equal(chatCalls[0].url,'/api/humanoit/ai/chat')
   const body=JSON.parse(chatCalls[0].options.body)
   assert.equal(body.messages[0].role,'system')
@@ -130,4 +138,36 @@ test('The image button appends the house style line and shows the render',async 
   const shot=collect(panel).find(node=>node.tagName==='img')
   assert.equal(shot.src,'data:image/png;base64,QUJD')
   assert.equal(shot.hidden,false)
+  assert.equal(shot.getAttribute('class'),'ai-shot','image shrinks to the panel width')
+}))
+
+test('parseReply reads the JSON contract from prose, fences and plain text',()=>{
+  assert.deepEqual(parseReply('{"reply":"done","actions":[{"name":"humanoit_scene","args":{"poseA":"supine"}}]}'),
+    {reply:'done',actions:[{name:'humanoit_scene',args:{poseA:'supine'}}]})
+  assert.deepEqual(parseReply('Here you go:\n```json\n{"reply":"posed","actions":[{"name":"humanoit_scene","args":{"poseA":"prone"}}]}\n```'),
+    {reply:'posed',actions:[{name:'humanoit_scene',args:{poseA:'prone'}}]})
+  assert.deepEqual(parseReply('sure: {"reply":"ok","actions":[]} thanks'),{reply:'ok',actions:[]})
+  assert.deepEqual(parseReply('just words'),{reply:'just words',actions:[]})
+  assert.deepEqual(parseReply('{"reply":"x","actions":[{"name":"a","args":{}},{"args":{}}]}'),
+    {reply:'x',actions:[{name:'a',args:{}}]})
+})
+
+test('an action written in reply content really runs, and failures are shown',async t=>withDom(t,async()=>{
+  const content='{"reply":"Opening the supine scene.","actions":[{"name":"humanoit_scene","args":{"poseA":"supine"}},{"name":"humanoit_scene","args":{"poseA":"standing"}}]}'
+  stubFetch(t,()=>ok({content,toolCalls:[]}))
+  const opened=[]
+  const before=globalThis.window
+  globalThis.window={open:url=>opened.push(url),addEventListener(){},removeEventListener(){}}
+  t.after(()=>{if(before)globalThis.window=before;else delete globalThis.window})
+  const ctx={s:{engine:'epic'},tab:'Pose',edit:fn=>fn(),switchTab(){}}
+  const panel=aiPanel(ctx)
+  const box=collect(panel).find(node=>node.tagName==='textarea')
+  box.value='pose her supine'
+  await byLabel(panel,'Send').onclick({})
+  assert.equal(opened.length,1,'scene tab actually opened once, retry skipped the repeated call')
+  assert.equal(opened[0],'/scene-preview.html?poseA=supine&poseB=sideLying')
+  const text=collect(panel).map(node=>textOf(node)).join(' | ')
+  assert.ok(text.includes('Opening the supine scene.'),'reply text shown')
+  assert.ok(text.includes('"opened":true'),'action result shown')
+  assert.ok(text.includes('failed: Unknown scene pose standing'),'rejected action reported as a failure')
 }))

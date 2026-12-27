@@ -21,7 +21,7 @@ import {voiceService} from '../services/speech.mjs'
 import {clothService} from '../services/cloth-bake.mjs'
 import {motionPrompt} from '../services/motion-prompt.mjs'
 import {aiService} from '../services/ai.mjs'
-import {aiLocalService} from '../services/ai-local.mjs'
+import {aiLocalService,localAi} from '../services/ai-local.mjs'
 import {projectMiddleware} from '../services/projects.mjs'
 
 const projectsPrefix='/api/humanoit/projects'
@@ -110,6 +110,9 @@ export async function startCompanion(release){
   })
   server.listen(5868,'127.0.0.1',()=>console.log('Humanoit Companion ready at http://127.0.0.1:5868'))
   function stop(){
+    // Stop the local model servers with Companion; an orphan would keep the
+    // GPU occupied until the next reboot.
+    localAi.shutdown()
     server.close()
     server.closeAllConnections()
   }
