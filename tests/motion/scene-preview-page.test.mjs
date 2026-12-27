@@ -6,8 +6,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {Bone} from 'three'
+import {Bone,Euler,Quaternion} from 'three'
 import {parseScene} from '../../src/motion/scene-schema.js'
+import {restFrame} from '../../src/motion/scene-preview.js'
 import {templates,templateRotations} from '../../src/posing/templates.js'
 import {
   anchorOffset,applyFrame,createCharacterRig,createSurfaceGeometry,scenePoseChannels,
@@ -24,8 +25,20 @@ const jointNames=[...needed]
 while(jointNames.length<342)jointNames.push('joint_'+jointNames.length)
 // A chain hierarchy: the root is free, every child hangs off its parent.
 const parents=Int16Array.from({length:342},(_,i)=>i===0?-1:i-1)
+// The surface rest (AC4): readEpic exposes jointBase (3n rest positions)
+// and jointRotation (4n unit rest quaternions); the synthetic fixture
+// mirrors that shape — quarter-multiples and normalised Euler quaternions,
+// exact in Float32.
+const jointBase=new Float32Array(342*3)
+for(let k=0;k<jointBase.length;k++)jointBase[k]=0.5+0.25*(k%5)
+const jointRotation=new Float32Array(342*4)
+{
+  const q=new Quaternion()
+  for(let i=0;i<342;i++)
+    q.setFromEuler(new Euler(0.25*(i%3),0.5*(i%4),0.75*(i%5),'ZYX')).normalize().toArray(jointRotation,4*i)
+}
 const surface={
-  jointNames,parents,
+  jointNames,parents,jointBase,jointRotation,
   anchor:Float32Array.from([0,0,0,.1,0,0,0,.1,0,.1,.1,.1]),
   triangles:Uint32Array.from([0,1,2,1,2,3]),
   skinIndices:Uint16Array.from([0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3]),
@@ -173,6 +186,44 @@ test('A scene frame can serve as the bind pose',()=>{
   assert.equal(rig.bones[10].scale.x,1)
 })
 
+// AC4 — startScenePreview passes the surface rest into the preview and
+// binds both rigs with the zero-channel rest frame: at bind time the bone
+// locals equal the rest exactly, and playback keeps them finite.
+test('Rigs bind at the surface rest frame (AC4)',async()=>{
+  const {playback}=await startScene()
+  // The bind frame is the surface rest re-based into parent space — the same
+  // source restFrame exposes, so the assertion mirrors the page's wiring.
+  const bind=restFrame({joints:surface.jointBase,rotations:surface.jointRotation,parents:surface.parents})
+  for(const rig of playback.rigs){
+    for(const i of [0,1,17,341]){
+      assert.deepEqual(Array.from(rig.bones[i].position.toArray()),
+        Array.from(bind.translations.subarray(3*i,3*i+3)),'position joint '+i)
+      assert.deepEqual(Array.from(rig.bones[i].quaternion.toArray()),
+        Array.from(bind.rotations.subarray(4*i,4*i+4)),'quaternion joint '+i)
+      assert.deepEqual(Array.from(rig.bones[i].scale.toArray()),[1,1,1],'scale joint '+i)
+    }
+  }
+  // Playback still yields finite bones on top of the rest compose.
+  const state=playback.step(1.5)
+  assert.equal(state.time,1.5)
+  for(const rig of playback.rigs)
+    for(const bone of rig.bones){
+      assert.ok(Number.isFinite(bone.position.x)&&Number.isFinite(bone.position.y),'position')
+      assert.ok(Number.isFinite(bone.quaternion.x)&&Number.isFinite(bone.quaternion.w),'quaternion')
+    }
+  playback.stop()
+})
+
+// EC5 — a surface without rest data reaches createScenePreview and throws
+// the rest RangeError; the page has no silent identity fallback.
+test('A surface without rest data throws the rest RangeError (EC5)',async()=>{
+  const env=stubEnvironment()
+  const {jointBase,jointRotation,...bare}=surface
+  await assert.rejects(startScenePreview(env.host,{
+    loadBody:async()=>bare,channels:flatChannels,schedule:env.schedule,cancel:env.cancel,now:env.now,
+  }),RangeError)
+})
+
 // AC4 — the page builds two THREE Groups and plays the demo scene through
 // a stub host; the module imports in node without a document.
 test('The page builds two THREE Groups and plays the demo scene (AC4)',async()=>{
@@ -213,7 +264,10 @@ test('Character B is placed by the resolved anchor offsets (AC8)',async()=>{
   const state=playback.step(t)
   const expected=anchorOffset(playback.preview.sample(t).anchors,'bo')
   assert.ok(expected!==null,'the demo anchor resolves on the synthetic rig')
-  assert.deepEqual(playback.rigs[1].group.position.toArray(),[expected.x,expected.y,expected.z])
+  // B's placement (static partner layout) stacks under the anchor offset.
+  const placement=playback.preview.characters[1]?.placement
+  assert.deepEqual(playback.rigs[1].group.position.toArray(),
+    [(placement?.x??0)+expected.x,(placement?.y??0)+expected.y,(placement?.z??0)+expected.z])
   assert.deepEqual(state.offset,expected)
   playback.stop()
 })

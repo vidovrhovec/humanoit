@@ -20,7 +20,7 @@ import {
   MeshStandardMaterial,PerspectiveCamera,Scene,Skeleton,SkinnedMesh,WebGLRenderer,
 } from 'three'
 import {configure} from '../posing/poses.js'
-import {createScenePreview} from './scene-preview.js'
+import {createScenePreview,restFrame} from './scene-preview.js'
 import {DEMO_SCENE} from './scene-preview-demo.js'
 
 // EC8 — the wrap period is the scene's own length in seconds
@@ -110,7 +110,20 @@ export function createSurfaceGeometry(surface){
 export function createCharacterRig(surface,options={}){
   const jointNames=surface.jointNames
   if(!Array.isArray(jointNames)||!jointNames.length)throw new RangeError('Scene rig needs joint names')
-  const parents=surface.parents
+  // The surface ships parents as an object map ({0:-1,1:0,…}); accept both
+  // shapes before the hierarchy checks.
+  const raw=surface.parents
+  const len=jointNames.length
+  let parents=null
+  if(raw&&typeof raw==='object'){
+    // Arrays and typed arrays carry .length; plain object maps ({0:-1,…})
+    // do not. Both shapes must describe exactly this many joints.
+    if(Array.isArray(raw)||ArrayBuffer.isView(raw)){if(raw.length===len)parents=Array.from(raw)}
+    else{
+      const cand=Array.from({length:len},(_,i)=>raw[i])
+      if(cand.every(p=>Number.isInteger(p)&&p>=-1&&p<len))parents=cand
+    }
+  }
   if(!parents||parents.length!==jointNames.length||parents[0]!==-1)
     throw new RangeError('Scene rig hierarchy does not match the joint names')
   if(!surface.anchor||!surface.triangles||!surface.skinIndices||!surface.skinWeights)
@@ -161,16 +174,25 @@ export async function startScenePreview(host,options={}){
     [char.id,Object.fromEntries(char.poses.map(segment=>[segment.pose,flat[segment.pose]]))]))
   // EC3 — a rig with the wrong joint count throws the 342-joint RangeError
   // from createScenePreview before anything is built.
-  const preview=createScenePreview(scene,{jointNames:surface.jointNames,channels})
+  // AC4 — the rest offsets live on the surface (jointBase/jointRotation),
+  // not in the pose channels, so the preview composes them and both rigs
+  // bind against the zero-channel rest frame: skinning stays neutral.
+  const rest={joints:surface.jointBase,rotations:surface.jointRotation,parents:surface.parents}
+  const preview=createScenePreview(scene,{jointNames:surface.jointNames,channels,rest})
   const geometry=createSurfaceGeometry(surface)
   const material=options.material??new MeshStandardMaterial({name:'Scene character'})
   const container=new Group()
   container.name='scene-preview'
   const reads=preview.characters.map(character=>character.sampler())
-  const bindFrames=reads.map(read=>snapshotFrame(read(0)))
+  const bindFrames=preview.characters.map(()=>restFrame(rest))
   const rigs=preview.characters.map((character,index)=>{
     const rig=createCharacterRig(surface,{geometry,material,bindFrame:bindFrames[index]})
     rig.group.name=character.id
+    const placement=character.placement
+    if(placement){
+      rig.group.rotation.y=placement.heading??0
+      rig.group.position.set(placement.x??0,placement.y??0,placement.z??0)
+    }
     container.add(rig.group)
     return rig
   })
@@ -219,7 +241,11 @@ export async function startScenePreview(host,options={}){
     // AC8 — character B is placed by the resolved anchor offsets; an
     // offset:null anchor leaves it unshifted (EC5).
     const offset=anchorOffset(frame.anchors,secondId)
-    if(rigs[1])rigs[1].group.position.set(offset?.x??0,offset?.y??0,offset?.z??0)
+    const secondPlacement=preview.characters[1]?.placement
+    if(rigs[1])rigs[1].group.position.set(
+      (secondPlacement?.x??0)+(offset?.x??0),
+      (secondPlacement?.y??0)+(offset?.y??0),
+      (secondPlacement?.z??0)+(offset?.z??0))
     const state={time,anchors:frame.anchors,offset,consumed}
     render?.()
     if(typeof host?.render==='function')host.render(state)

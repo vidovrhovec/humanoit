@@ -14,6 +14,9 @@ export const DEMO_SCENE=Object.freeze({
     Object.freeze({
       id:'bo',ref:'demo://bo',
       poses:Object.freeze([{pose:'supineRelaxed',seconds:3},{pose:'sideLying',seconds:3}]),
+      // Partner layout: B lies across A's contact point instead of on top of
+      // it, so the two bodies read as one scene rather than one tangle.
+      placement:Object.freeze({heading:Math.PI/2,x:0,y:0,z:0.45}),
     }),
   ]),
   props:Object.freeze([]),

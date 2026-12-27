@@ -24,7 +24,7 @@
 // quaternions), which reproduces the verbatim conversion exactly (EC1).
 // restFrame(rest) exposes the same source as the neutral bind frame the
 // page binds rigs against — no duplicated compose math outside this module.
-import {Euler,Quaternion} from 'three'
+import {Euler,Quaternion,Vector3} from 'three'
 import {createSceneSample} from './scene-schema.js'
 
 const previewJoints=342,previewFps=30
@@ -40,12 +40,53 @@ function resolveRest(rest){
     for(let i=0;i<n;i++)rotations[4*i+3]=1
     return {joints:new Float32Array(3*n),rotations}
   }
-  const joints=rest?.joints,rotations=rest?.rotations
+  let joints=rest?.joints;const rotations=rest?.rotations
   if(!joints||joints.length!==3*n||!rotations||rotations.length!==4*n)
     throw new RangeError('Scene rest needs '+3*n+' joint positions and '+4*n+' rest quaternions; got '+(joints?.length??0)+' positions and '+(rotations?.length??0)+' quaternions')
   for(let i=0;i<joints.length;i++)if(!Number.isFinite(joints[i]))throw new RangeError('Scene rest positions must be finite')
   for(let i=0;i<rotations.length;i++)if(!Number.isFinite(rotations[i]))throw new RangeError('Scene rest quaternions must be finite')
-  return {joints,rotations}
+  // The Epic surface ships joint positions in centimetres while its vertices
+  // (anchor) and the page camera are in metres; rescale so bones and skin
+  // share one unit. Synthetic fixture rests stay below the threshold.
+  let peak=0
+  for(let i=0;i<joints.length;i++)peak=Math.max(peak,Math.abs(joints[i]))
+  if(peak>10)joints=Float32Array.from(joints,v=>v/100)
+  // jointBase/jointRotation are WORLD-space rest transforms (the same source
+  // createPoser.forward reads as rest.joints/rest.rotations). Bones bind in
+  // parent space, so re-base once per hierarchy: local = parentWorld⁻¹ ·
+  // (world − parentWorld) for position and parentWorld⁻¹ · world for
+  // orientation. Without parents the arrays are already local (EC1).
+  // The surface ships parents as an object map ({0:-1,1:0,…}); accept both
+  // shapes and reject anything that is not a complete per-joint index list.
+  const raw=rest.parents
+  let parents=null
+  if(raw&&typeof raw==='object'){
+    // Arrays and typed arrays carry .length; plain object maps ({0:-1,…})
+    // do not. Both shapes must describe exactly this many joints.
+    if(Array.isArray(raw)||ArrayBuffer.isView(raw)){if(raw.length===n)parents=Array.from(raw)}
+    else{
+      const cand=Array.from({length:n},(_,i)=>raw[i])
+      if(cand.every(p=>Number.isInteger(p)&&p>=-1&&p<n))parents=cand
+    }
+  }
+  if(!parents)return {joints,rotations}
+  const localJ=new Float32Array(3*n),localQ=new Float32Array(4*n)
+  const child=new Vector3(),parent=new Vector3(),qParent=new Quaternion(),qLocal=new Quaternion(),qConj=new Quaternion()
+  for(let i=0;i<n;i++){
+    const p=parents[i]
+    if(p<0){
+      for(let k=0;k<3;k++)localJ[3*i+k]=joints[3*i+k]
+      for(let k=0;k<4;k++)localQ[4*i+k]=rotations[4*i+k]
+      continue
+    }
+    qParent.fromArray(rotations,4*p)
+    qConj.copy(qParent).conjugate()
+    child.fromArray(joints,3*i).sub(parent.fromArray(joints,3*p)).applyQuaternion(qConj)
+    child.toArray(localJ,3*i)
+    qLocal.fromArray(rotations,4*i).premultiply(qConj)
+    qLocal.toArray(localQ,4*i)
+  }
+  return {joints:localJ,rotations:localQ}
 }
 
 // The neutral bind frame from the same rest source: rest positions and rest
@@ -99,6 +140,8 @@ export function createScenePreview(scene,options={}){
     const euler=new Euler(0,0,0,'ZYX'),rotation=new Quaternion(),restQuat=new Quaternion()
     return {
       id:char.id,
+      // Optional static placement (heading/x/y/z) for partner layouts.
+      placement:char.placement??null,
       // Cyclically wrapped like the scene itself; non-finite time propagates
       // the scene's RangeError ('Scene time must be finite').
       sampler(){
