@@ -13,6 +13,7 @@ const front='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCA
 const left='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFgAI/ScL1ZAAAAABJRU5ErkJggg=='
 const imageRequest=()=>({requestId:randomUUID(),images:[front,left],prompt:'Standing adult in a suit',aspectRatio:'9:16'})
 const scanRequest=()=>({requestId:randomUUID(),images:{front,left}})
+const glb=Buffer.from('676c54460200000014000000000000004a534f4e','hex')
 const signal=new AbortController().signal
 const task=randomUUID()
 async function fixture(t){
@@ -221,4 +222,53 @@ test('ambiguous scan replies keep the receipt locked without another request',as
     await assert.rejects(service().scan(input,signal),/Already submitted/)
     assert.equal(calls.length,count)
   }
+})
+
+test('wizard local providers are opt-in per capability and use the local servers',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'wizard-local-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const tiny=async()=>Buffer.from(front.split(',')[1],'base64')
+  const local={settings:()=>({aiImageEndpoint:'http://127.0.0.1:8080/v1'}),load:async()=>true,touch:()=>{},
+    mesh:async()=>'data:model/gltf-binary;base64,'+glb.toString('base64'),template:tiny}
+  const off=createWizardService({integrations:{}},dir,fetch,null)
+  assert.deepEqual(off.status(),{localImage:false,localMesh:false})
+  const mixed=createWizardService({HUMANOIT_WIZARD_LOCAL:'image'},dir,fetch,local)
+  assert.deepEqual(mixed.status(),{localImage:true,localMesh:false})
+  const out=(await readFile('public/humanoit-favicon.png')).toString('base64')
+  const calls=[]
+  const fetcher=async(url,opts)=>{
+    calls.push({url,opts})
+    if(String(url).endsWith('/sdapi/v1/img2img')||String(url).endsWith('/sdapi/v1/txt2img'))
+      return Response.json({images:[out]})
+    throw Error('Unexpected request '+url)
+  }
+  const service=createWizardService({HUMANOIT_WIZARD_LOCAL:'1',integrations:{}},dir,fetcher,local)
+  assert.deepEqual(service.status(),{localImage:true,localMesh:true})
+  const generated=await service.generate({requestId:randomUUID(),images:[front],prompt:'Local test',aspectRatio:'16:9',job:'body-front',brief:'a bald slim woman in a gray outfit'},signal)
+  assert.match(generated.image,/^data:image\/png;base64,/)
+  assert.equal(calls.length,2)
+  assert.ok(calls.every(call=>String(call.url).endsWith('/sdapi/v1/img2img')))
+  const scan=await service.scan({requestId:randomUUID(),nodeId:'head',images:{front,left}},signal)
+  assert.match(scan.task,/^[a-f\d]{8}-/)
+  await new Promise(resolve=>setTimeout(resolve,20))
+  assert.deepEqual(Buffer.from(await service.poll({task:scan.task},signal)),glb)
+  assert.equal(calls.length,2)
+})
+
+test('wizard local flag can enable only the 3D provider',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'wizard-local-mesh-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const local={mesh:async()=>'data:model/gltf-binary;base64,'+glb.toString('base64')}
+  assert.deepEqual(createWizardService({HUMANOIT_WIZARD_LOCAL:'mesh'},dir,fetch,local).status(),{localImage:false,localMesh:true})
+})
+
+test('wizard status route reports local capabilities',async t=>{
+  const server=createServer(wizardMiddleware({status:()=>({localImage:true,localMesh:true})}))
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const origin='http://127.0.0.1:'+server.address().port
+  const response=await fetch(origin+'/status',{method:'POST',body:'{}',headers:{origin,'Content-Type':'application/json','X-Humanoit':'wizard'}})
+  assert.equal(response.status,200)
+  assert.deepEqual(await response.json(),{localImage:true,localMesh:true})
 })

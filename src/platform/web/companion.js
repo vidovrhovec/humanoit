@@ -14,7 +14,7 @@ const features={
   cloth:['Cloth baking','Companion fits cloth to your character using a local solver.'],
   garment:['Garment baking','Companion tests your GPU and CPU to find a working garment solver on this computer.'],
   voice:['Voice baking','Companion animates your character from audio using your local MetaHuman speech models.'],
-  wizard:['New Human','Generating images sends references to Google. Optional scans send approved views to Tripo. Both can incur charges.'],
+  wizard:['New Human','Generating images sends references to Google. Optional scans send approved views to Tripo. Both can incur charges. With HUMANOIT_WIZARD_LOCAL set, Companion can use the local image and 3D servers instead.'],
   keys:['Provider settings','Companion stores your API keys on this computer. Generating with Google, Meshy or Tripo can incur charges.'],
   hair:['Hair generation','SAFE-Hair processes portraits on this computer. Nano Banana sends your prompt and any reference image to Google. Meshy sends the selected image to Meshy. These services can incur charges.'],
   motion:['Motion prompts','Companion passes your prompts to a motion provider that you run on this computer. They are not sent to a Humanoit server.'],
@@ -26,7 +26,7 @@ const features={
 }
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],voice:['/api/voice/bake'],
-  wizard:['/api/humanoit/wizard/generate','/api/humanoit/wizard/scan','/api/humanoit/wizard/poll'],
+  wizard:['/api/humanoit/wizard/generate','/api/humanoit/wizard/scan','/api/humanoit/wizard/poll','/api/humanoit/wizard/status'],
   projects:['/api/humanoit/projects','/api/humanoit/projects/hairstyles'],
   motion:['/motion-prompt/status','/motion-prompt/motions'],
   keys:['/api/humanoit/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],

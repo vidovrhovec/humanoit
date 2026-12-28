@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react'
 import {Box,ChevronRight,Copy,Images,Link2} from 'lucide-react'
 import {getIntegrationStatus} from '../app/api-keys.js'
-import {ensureCompanion,mcpLauncher} from '../platform/companion.js'
+import {ensureCompanion,localFetch,mcpLauncher} from '../platform/companion.js'
 import './setup.css'
 
 function useKeys(){
@@ -22,19 +22,45 @@ function useKeys(){
   return keys
 }
 
-function Provider({id,name,icon:Icon,keys,allowed,requesting,toggle,settings,children}){
-  const disabled=keys?.[id+'Enabled']===false||(id==='tripo'&&keys?.tripoMulti===false)
-  const status=keys===undefined?'Checking…':!keys?'Check settings':!keys[id]?'Add API key':
+function useLocalProviders(){
+  const [local,setLocal]=useState(null)
+  useEffect(()=>{
+    let active=true
+    async function refresh(){
+      try{
+        const response=await localFetch('wizard','/api/humanoit/wizard/status',{
+          method:'POST',redirect:'error',cache:'no-store',
+          headers:{'X-Humanoit':'wizard','Content-Type':'application/json'},body:'{}'
+        },{interactive:false})
+        const data=await response.json().catch(()=>null)
+        if(active&&response.ok&&data&&typeof data.localImage==='boolean'&&typeof data.localMesh==='boolean')
+          setLocal({gemini:data.localImage,tripo:data.localMesh})
+      }catch{}
+    }
+    refresh()
+    const controller=new AbortController()
+    window.addEventListener('humanoit-companion-changed',refresh,{signal:controller.signal})
+    return ()=>{active=false;controller.abort()}
+  },[])
+  return local
+}
+
+function Provider({id,name,icon:Icon,keys,local,allowed,requesting,toggle,settings,children}){
+  const localReady=!!local?.[id]
+  const disabled=!localReady&&(keys?.[id+'Enabled']===false||(id==='tripo'&&keys?.tripoMulti===false))
+  const status=localReady?'Local ready':keys===undefined?'Checking…':!keys?'Check settings':!keys[id]?'Add API key':
     disabled?'Enable in settings':'Key saved'
-  const ready=keys?.[id]&&!disabled
-  const label=id==='gemini'?'Allow the assistant to send references to Gemini for paid image generation for this wizard, including after reload':
+  const ready=localReady||(keys?.[id]&&!disabled)
+  const label=localReady?(id==='gemini'?'Allow the assistant to use the local image model for this wizard, including after reload':
+    'Allow the local 3D model to scan the approved views for this wizard'):
+    id==='gemini'?'Allow the assistant to send references to Gemini for paid image generation for this wizard, including after reload':
     'Allow paid Tripo scans for this wizard. Approving the ten views starts a detailed head scan with the paired assistant.'
   return <div className="hw-provider">
     <button type="button" className="hw-provider-link" onClick={()=>settings(id)}
       title={'Open Settings → Integrations → '+name+' to manage your API key'}>
       <Icon size={16}/>
       <span><strong>{name}<em data-ready={!!ready}>{status}<ChevronRight size={12}/></em></strong>
-        <small>{children}</small></span>
+        <small>{localReady?'Local AI (test) · no API key needed':children}</small></span>
     </button>
     <button type="button" className="hw-allow" role="switch" aria-checked={allowed}
       aria-label={label} title={label} disabled={!allowed&&(!ready||requesting)}
@@ -66,6 +92,7 @@ export function Setup({state,act,assistant,handoff,onSettings,notify,allowGenera
   },[assistant])
   const pairing=!assistant.linked&&!assistant.paired
   const keys=useKeys()
+  const local=useLocalProviders()
   const [pending,setPending]=useState(false)
   const [copying,setCopying]=useState(false)
   const manual=useRef(null)
@@ -124,11 +151,11 @@ export function Setup({state,act,assistant,handoff,onSettings,notify,allowGenera
     }finally{setCopying(false)}
   }
   return <section className="hw-setup" aria-label="Wizard integrations">
-    <Provider id="gemini" name="Nano Banana" icon={Images} keys={keys} settings={onSettings}
+    <Provider id="gemini" name="Nano Banana" icon={Images} keys={keys} local={local} settings={onSettings}
       allowed={allowGeneration} toggle={toggle} requesting={pending}>
       Paid previews · Saved for this wizard
     </Provider>
-    <Provider id="tripo" name="Tripo" icon={Box} keys={keys} settings={onSettings}
+    <Provider id="tripo" name="Tripo" icon={Box} keys={keys} local={local} settings={onSettings}
       allowed={state.tripo} toggle={toggle} requesting={pending}>
       Detailed head scan on approval · Paid
     </Provider>

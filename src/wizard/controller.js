@@ -198,7 +198,7 @@ async function apply(event,signal,ctx){
 export const dispatch=event=>enqueue(()=>apply(event))
 // Start a paid generation job from the editor tab itself (the AI tab sends a
 // rendered reference and its prompt), not only through the MCP assistant.
-export const generateNow=(event,ctx)=>enqueue(()=>begin(event,undefined,ctx))
+export const generateNow=(event,ctx)=>enqueue(()=>begin(event,new AbortController().signal,ctx))
 
 // This action is intentionally absent from the MCP event schema. The artist
 // can accept the visible draft without supplying any reviewer credentials.

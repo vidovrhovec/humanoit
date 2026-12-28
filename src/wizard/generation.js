@@ -19,12 +19,12 @@ export function generationPlan({state,nodeId,job,prompt='',imageIds}){
   if(!state.started||state.paused||!['ready','working','error'].includes(state.nodes[nodeId].status))
     throw Error('This stage is not ready for generation.')
   const {ideation,previews}=state.nodes
+  const brief=ideation.messages.find(m=>m.role==='user'&&m.images.length)
   const refs=[],lines=[
     'Create a high fidelity character reference on a seamless middle gray background. Use even diffuse lighting. No text, labels, grid, borders or props.',
     'Keep the exact identity, facial landmarks, asymmetry, complexion, proportions, build and fitness of the subject. Preserve the source style.'
   ]
   if(master){
-    const brief=ideation.messages.find(m=>m.role==='user'&&m.images.length)
     refs.push(...(imageIds??brief?.images??[]))
     lines.push('Compose one person from the references. Show a single front view, standing comfortably with arms slightly apart. Include the entire person from crown to soles with a margin. Reproduce the full outfit, shoes, accessories and hairstyle in fine detail.')
     if(brief?.text)lines.push('Original brief: '+brief.text)
@@ -63,7 +63,7 @@ export function generationPlan({state,nodeId,job,prompt='',imageIds}){
   if(prompt.trim())lines.push('Additional direction: '+prompt.trim())
   const text=lines.join('\n')
   if(text.length>16000)throw Error('Shorten the brief or the additional direction.')
-  return {ids,prompt:text,aspectRatio:master?'9:16':'16:9'}
+  return {ids,prompt:text,aspectRatio:master?'9:16':'16:9',job,brief:brief?.text??''}
 }
 
 // Re-encode locally to leave photo metadata behind. Fit multiple large
@@ -117,7 +117,7 @@ async function splitSheet(job,data,signal){
 
 export async function generate(options){
   const {imageUrl,signal,job}=options
-  const {ids,prompt,aspectRatio}=generationPlan(options)
+  const {ids,prompt,aspectRatio,brief}=generationPlan(options)
   const images=[]
   for(const id of ids){
     signal?.throwIfAborted()
@@ -127,7 +127,7 @@ export async function generate(options){
   const response=await localFetch('wizard','/api/humanoit/wizard/generate',{
     method:'POST',signal,redirect:'error',cache:'no-store',
     headers:{'X-Humanoit':'wizard','Content-Type':'application/json'},
-    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K'})
+    body:JSON.stringify({requestId:crypto.randomUUID(),prompt,aspectRatio,images,imageSize:'2K',job,brief})
   },{interactive:false})
   const result=await response.json().catch(()=>null)
   if(!response.ok||!result)throw Error(result?.error||'Cannot generate images. Check Companion and Nano Banana settings.')

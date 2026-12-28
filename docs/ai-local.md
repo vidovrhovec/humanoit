@@ -62,6 +62,20 @@ Companion drives it through `POST /api/humanoit/ai-local/mesh` with `{"image":"d
 
 TripoSR is only the better pick on a small GPU or when sub-second blockouts are enough. For a character reference that has to become the GLB the scene engine renders, TRELLIS.2 is worth the download.
 
+## New Human wizard — opt-in local providers
+
+The New Human wizard can use the same local image and 3D servers instead of Nano Banana and Tripo. This is an explicit test switch, not the default. Start Companion (and the Vite dev server when developing) with:
+
+```
+HUMANOIT_WIZARD_LOCAL=1 npm run companion
+```
+
+Use `HUMANOIT_WIZARD_LOCAL=image` to switch only the preview/master image provider or `HUMANOIT_WIZARD_LOCAL=mesh` to switch only the scan provider; the other provider stays on its existing remote path. When the variable is unset or empty, the wizard behaves exactly as before (Gemini + Tripo).
+
+With the switch on, **Settings → New Human** shows **Local ready** for the switched provider and allows its toggle without an API key. The wizard fetches the same local models already installed through **Local AI** in Settings → Integrations. The local image branch uses `sd-server` on port 8080 (`/sdapi/v1/img2img` and `/sdapi/v1/txt2img`) and posts prompts derived from the approved brief and master reference. Preview views use the built-in fitting template for alignment: the cleaned template front, side and mirrored-back halves are the img2img starts for T-pose views, the approved master head crop starts the front face/hair preview, and the left profile is synthesized from the brief. The local scan branch sends the approved `face-front` (or body preview) to `trellis-server` on port 8091 through `localAi.mesh`; both models load on demand and release VRAM on the existing idle timers, and `characters`-style request completion also calls the idle release. A local scan stays in memory until polled or restarted; the cleared message asks you to resume instead of creating a second task.
+
+Local preview images are only fitting references: SDXL can approximate the pose and outfit, but identity and garment details are limited compared with Nano Banana. The remote Gemini/Tripo paths remain complete and untouched when the switch is off. The generated master, previews and local GLB are stored in the same wizard/project locations as the remote results, so fitting, approval and project export continue unchanged.
+
 ## Other local bridges
 
 - **llama.cpp server** (MIT): `llama-server -m model.gguf --port 8081` → endpoint `http://127.0.0.1:8081/v1`.
