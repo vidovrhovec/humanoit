@@ -178,6 +178,7 @@ async function viewFigure(host,dataUrl,{setStop}){
   try{({GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js'))}catch{host.append(info('3D viewer unavailable.'));return}
   const canvas=attr(h('canvas','generated-canvas'),{width:'420',height:'560'})
   host.append(canvas)
+  host.append(span('generated-hint','Drag to rotate · scroll to zoom · double-click to reset'))
   let renderer
   try{renderer=new three.WebGLRenderer({canvas,antialias:true,alpha:true})}catch{
     canvas.remove();host.append(info('WebGL is not available here. Download the GLB to inspect the figure.'));return
@@ -203,13 +204,31 @@ async function viewFigure(host,dataUrl,{setStop}){
   const observer=typeof ResizeObserver==='function'?new ResizeObserver(resize):null
   observer?.observe(canvas)
   resize()
-  let running=true,frame
+  let running=true,frame,dragging=false,lastX=0,lastY=0,spinY=0,tiltX=0,zoom=2.2,userMoved=false
+  const home={zoom:2.2,tiltX:0,spinY:0}
+  const place=()=>{
+    camera.position.set(center.x+Math.sin(spinY)*fit*zoom,center.y+size.y*0.04+tiltX*fit,center.z+Math.cos(spinY)*fit*zoom)
+    camera.lookAt(center)
+  }
   const spin=()=>{
     if(!running)return
-    model.rotation.y+=0.007
+    if(!dragging&&!userMoved)model.rotation.y+=0.007
+    place()
     renderer.render(scene,camera)
     frame=requestAnimationFrame(spin)
   }
+  canvas.onpointerdown=event=>{dragging=true;userMoved=true;lastX=event.clientX;lastY=event.clientY;canvas.setPointerCapture?.(event.pointerId)}
+  canvas.onpointermove=event=>{
+    if(!dragging)return
+    spinY-= (event.clientX-lastX)*0.01
+    tiltX=Math.max(-0.6,Math.min(0.9,tiltX+(event.clientY-lastY)*0.008))
+    lastX=event.clientX;lastY=event.clientY
+  }
+  const release=()=>{dragging=false}
+  canvas.onpointerup=release
+  canvas.onpointercancel=release
+  canvas.onwheel=event=>{event.preventDefault();userMoved=true;zoom=Math.max(1.05,Math.min(4,zoom*(1+Math.sign(event.deltaY)*0.09)))}
+  canvas.ondblclick=()=>{spinY=home.spinY;tiltX=home.tiltX;zoom=home.zoom;model.rotation.y=0;userMoved=false}
   spin()
   setStop(()=>{
     running=false
@@ -242,11 +261,11 @@ export function generatedFaceSection(ctx){
     }
     list.replaceChildren()
     for(const face of library.faces){
-      const pick=attr(button('',()=>{
+      const pick=button('',()=>{
         const next=setGeneratedSelection({head:generatedSelection().head===face.id?null:face.id})
         ctx.notify(next.head?face.name+' · head selected for the generated figure':'Generated head cleared')
         ctx.panel(true)
-      }),'saved-face-pick')
+      },'','saved-face-pick')
       pick.dataset.id=face.id
       pick.setAttribute('aria-label','Use generated face · '+face.name)
       if(face.thumb)pick.append(attr(h('img'),{alt:'',src:face.thumb,draggable:false}))

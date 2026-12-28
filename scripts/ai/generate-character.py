@@ -35,23 +35,35 @@ HEAD_SUBJECT = {
 }
 BODY_SUBJECT = {
     'woman': ('a completely bald 28 year old woman, shaved head, hairless smooth scalp, '
-              'no hair, fully nude, standing straight facing the camera, arms relaxed at sides, '
-              'legs together, full body from head to bare feet'),
+              'no hair, completely nude, no clothes at all, naked, bare breasts, bare legs, '
+              'standing straight facing the camera, arms relaxed at sides, legs slightly apart, '
+              'full body from head to bare feet, full length shot'),
     'man': ('a completely bald 32 year old man, shaved head, hairless smooth scalp, '
-            'no hair, clean shaved face, no beard, fully nude, standing straight facing the camera, '
-            'arms relaxed at sides, legs together, full body from head to bare feet'),
+            'no hair, clean shaved face, no beard, completely nude, no clothes at all, naked, '
+            'standing straight facing the camera, arms relaxed at sides, legs slightly apart, '
+            'full body from head to bare feet, full length shot'),
     'child': ('a completely bald 6 year old child, shaved head, hairless smooth scalp, '
-              'no hair, fully nude, smooth skin, standing straight facing the camera, '
-              'arms relaxed at sides, legs together, full body from head to bare feet, child proportions'),
+              'no hair, completely nude, no clothes at all, smooth featureless mannequin-like body, '
+              'no genitalia detail, standing straight facing the camera, arms relaxed at sides, '
+              'legs together, full body from head to bare feet, child proportions, full length shot'),
 }
 NEG_BODY = ('clothes, underwear, bra, panties, shirt, pants, shorts, socks, shoes, hair, hairstyle, '
             'bangs, long hair, bun, ponytail, beard, moustache, multiple people, multiple views, '
             'reference sheet, collage, side view, back view, cropped head, cropped feet, out of frame, '
             'sitting, kneeling, raised arms, hands on hips, text, watermark, logo, cartoon, anime, '
-            '3d render, doll, plastic skin, low quality, blurry, deformed hands, extra limbs')
+            '3d render, doll, plastic skin, low quality, blurry, deformed hands, extra limbs, '
+            'lingerie, briefs, boxer shorts, trunks, thong, g-string, swimsuit, bikini, bodysuit, '
+            'leotard, towel, dress, skirt, jeans, tights, stockings, half body, close-up portrait, '
+            'cropped legs, cropped feet, turning, side profile, looking away')
+CHILD_NEG = ('underwear, briefs, diaper, panties, swimsuit, trunks, shorts, clothes, '
+             'genitalia detail, erection, adult proportions')
 HEAD_NEG = ('hair, hairstyle, bangs, long hair, bun, ponytail, beard, moustache, glasses, earrings, '
             'hat, clothes, scarf, neckline, multiple views, side view, back view, cropped head, '
             'out of frame, text, watermark, cartoon, anime, 3d render, doll, plastic skin, blurry, low quality')
+def body_negative(kind):
+    return NEG_BODY + (', ' + CHILD_NEG if kind == 'child' else '')
+def head_negative(kind):
+    return HEAD_NEG + (', ' + CHILD_NEG if kind == 'child' else '')
 
 def body_prompt(kind):
     return (f'full body front view photograph of {BODY_SUBJECT[kind]}, '
@@ -198,7 +210,7 @@ def main():
         ref_path = args.source
     else:
         images = sd_call(args.sd_url, '/sdapi/v1/txt2img', {
-            'prompt': body_prompt(args.kind), 'negative_prompt': NEG_BODY,
+            'prompt': body_prompt(args.kind), 'negative_prompt': body_negative(args.kind),
             'width': 832, 'height': 1216, 'steps': args.steps, 'cfg_scale': args.cfg,
             'seed': seed, 'sampler_name': 'euler_a'})
         images[0].save(ref_path)
@@ -216,7 +228,7 @@ def main():
         canvas.save(crop_path)
         portrait = sd_call(args.sd_url, '/sdapi/v1/img2img', {
             'init_images': [b64(open(crop_path, 'rb').read())],
-            'prompt': head_prompt(args.kind), 'negative_prompt': HEAD_NEG,
+            'prompt': head_prompt(args.kind), 'negative_prompt': head_negative(args.kind),
             'width': 1024, 'height': 1024, 'steps': args.steps, 'cfg_scale': args.cfg,
             'denoising_strength': args.denoise, 'seed': seed, 'sampler_name': 'euler_a'})
         portrait[0].save(head_path)
@@ -250,7 +262,7 @@ def main():
         'source': 'stable-diffusion.cpp SDXL + trellis.cpp TRELLIS.2',
         'seed': seed, 'resolution': args.res,
         'prompts': {'body': body_prompt(args.kind), 'head': head_prompt(args.kind),
-                    'negative': NEG_BODY, 'headNegative': HEAD_NEG},
+                    'negative': body_negative(args.kind), 'headNegative': head_negative(args.kind)},
         'files': {'figure': 'figure.glb', 'head': 'head.glb', 'body': 'body.glb',
                   'reference': 'reference.png', 'headPortrait': 'head.png',
                   'headThumb': 'head-320.webp', 'bodyThumb': 'body-360.webp'},
