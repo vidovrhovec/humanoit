@@ -202,23 +202,17 @@ export function clipPrimitive(primitive,plane,keepAbove=true){
   }
   for(let t=0;t<indices.length;t+=3){
     const tri=[indices[t],indices[t+1],indices[t+2]]
-    const flags=tri.map(above)
-    if(flags.every(f=>f===keepAbove)){
-      idx.push(copyVertex(tri[0]),copyVertex(tri[1]),copyVertex(tri[2]))
-      continue
+    const inside=i=>above(i)===keepAbove
+    const poly=[]
+    for(let e=0;e<3;e++){
+      const cur=tri[e],next=tri[(e+1)%3]
+      const ci=inside(cur),ni=inside(next)
+      if(ci)poly.push({orig:cur})
+      if(ci!==ni)poly.push({cut:[cur,next]})
     }
-    if(flags.every(f=>f!==keepAbove))continue
-    const inner=tri.filter((v,i)=>flags[i]===keepAbove)
-    const outer=tri.filter((v,i)=>flags[i]!==keepAbove)
-    if(inner.length===1){
-      const a=inner[0],b=outer[0],c=outer[1]
-      const va=copyVertex(a),vb=cutVertex(a,b),vc=cutVertex(a,c)
-      if(keepAbove)idx.push(va,vb,vc);else idx.push(va,vc,vb)
-    }else{
-      const a=inner[0],b=inner[1],c=outer[0]
-      const va=copyVertex(a),vb=copyVertex(b),vbc=cutVertex(b,c),vac=cutVertex(a,c)
-      if(keepAbove)idx.push(va,vb,vbc,va,vbc,vac);else idx.push(va,vbc,vb,va,vac,vbc)
-    }
+    if(poly.length<3)continue
+    const ids=poly.map(p=>p.orig!==undefined?copyVertex(p.orig):cutVertex(p.cut[0],p.cut[1]))
+    for(let i=1;i<ids.length-1;i++)idx.push(ids[0],ids[i],ids[i+1])
   }
   return {...primitive,
     positions:Float32Array.from(pos),
@@ -228,19 +222,37 @@ export function clipPrimitive(primitive,plane,keepAbove=true){
     indices:Uint32Array.from(idx)}
 }
 
+// Extents of vertices sitting on a horizontal ring (the clipped cut plane).
+export function rimExtents(positions,y0,y1){
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,count=0
+  for(let i=0;i<positions.length;i+=3){
+    const y=positions[i+1]
+    if(y<y0||y>y1)continue
+    const x=positions[i],z=positions[i+2]
+    if(x<minX)minX=x;if(x>maxX)maxX=x
+    if(z<minZ)minZ=z;if(z>maxZ)maxZ=z
+    count++
+  }
+  if(!count)return null
+  return {count,minX,maxX,minZ,maxZ,width:maxX-minX,depth:maxZ-minZ,centerX:(minX+maxX)/2,centerZ:(minZ+maxZ)/2}
+}
+
 // Narrowest x-width band inside [from,to] (fractions of the mesh height from
 // the bottom). Neck slices are the narrowest horizontal sections between the
 // shoulders and the jaw.
-export function narrowestBand(positions,from,to,bins=60){
+export function narrowestBand(positions,from,to,bins=60,metric='width',minAspect=0){
   const {min,max}=bbox(positions)
   const height=max[1]-min[1]
+  const score=stats=>metric==='girth'?stats.width+stats.depth:stats.width
   let best=null
   for(let i=0;i<bins;i++){
     const a=min[1]+height*(from+(to-from)*i/bins)
     const b=min[1]+height*(from+(to-from)*(i+1)/bins)
     const stats=sliceStats(positions,a-0.002*height,b+0.002*height)
     if(!stats||stats.count<12)continue
-    if(!best||stats.width<best.width-1e-9)best={...stats,y:(a+b)/2,height,minY:min[1],maxY:max[1]}
+    // Skip paper-thin slices from a flat backdrop/floor shelf in a bust mesh.
+    if(minAspect&&stats.depth<minAspect*stats.width)continue
+    if(!best||score(stats)<score(best)-1e-9)best={...stats,y:(a+b)/2,height,minY:min[1],maxY:max[1]}
   }
   return best
 }
@@ -265,7 +277,7 @@ export function widestBand(positions,from,to,bins=40){
 // Body mesh: shoulders below, head above. The neck is the narrowest section
 // in the top slice of the figure; the body is clipped there.
 export function cutBodyAtNeck(primitive){
-  const neck=narrowestBand(primitive.positions,0.80,0.92)
+  const neck=narrowestBand(primitive.positions,0.78,0.93,60,'girth')
   if(!neck)throw Error('Could not find the neck on the body mesh.')
   const y=neck.y
   const section=sliceStats(primitive.positions,y-0.004*neck.height,y+0.004*neck.height)??neck
@@ -281,9 +293,9 @@ export function cutBodyAtNeck(primitive){
 export function cutHeadAtNeck(primitive){
   const {min}=bbox(primitive.positions)
   const height=bbox(primitive.positions).max[1]-min[1]
-  const neck=narrowestBand(primitive.positions,0.06,0.34)
+  const neck=narrowestBand(primitive.positions,0.06,0.34,60,'width',0.35)
   if(!neck)throw Error('Could not find the neck on the head mesh.')
-  const cutY=Math.max(neck.y-0.10*height,min[1]+0.005*height)
+  const cutY=Math.max(neck.y-0.02*height,min[1]+0.005*height)
   const section=sliceStats(primitive.positions,neck.y-0.004*height,neck.y+0.004*height)??neck
   const cut=clipPrimitive(primitive,cutY,true)
   const skull=widestBand(primitive.positions,0.60,0.88)
@@ -306,41 +318,53 @@ export function compose(bodyPrimitive,headPrimitive){
   if(!Number.isFinite(scale)||scale<=0.01||scale>=2)throw Error('Head and body scales are incompatible.')
   const headTop=bbox(head.primitive.positions).max[1]
   const bodyTop=bbox(bodyPrimitive.positions).max[1]
-  const offsetX=b.centerX-h.centerX*scale
-  const offsetZ=b.centerZ-h.centerZ*scale
-  let offsetY=bodyTop-headTop*scale
-  // If the crown alignment leaves the clipped neck above the body cut, slide
-  // the head down just enough for its collar to overlap the body's neck.
-  const wantedBottom=b.y-0.02*b.height
-  if(h.y*scale+offsetY>wantedBottom)offsetY-=h.y*scale+offsetY-wantedBottom
-  const headOut=transformPrimitive(head.primitive,{scale,offset:[offsetX,offsetY,offsetZ]})
+  let offsetX=b.centerX-h.centerX*scale
+  let offsetZ=b.centerZ-h.centerZ*scale
+  // Seat the head's clipped neck ring exactly on the body's cut plane. The
+  // skull-width scale sets the head size, so the crown height follows from it.
+  const wantedBottom=b.y-0.003*b.height
+  let offsetY=wantedBottom-h.y*scale
+  // Centre the actual cut rings, not the neck minima: the face pushes the
+  // head's neck ring forward and off-centre relative to its lowest slice.
+  const cutBand=[b.y-0.008*b.height,b.y+0.002*b.height]
+  const bodyRing=sliceStats(body.primitive.positions,cutBand[0],cutBand[1])??b
+  let headOut=transformPrimitive(head.primitive,{scale,offset:[offsetX,offsetY,offsetZ]})
+  const preRing=sliceStats(headOut.positions,cutBand[0],cutBand[1])
+  if(preRing){
+    offsetX+=bodyRing.centerX-preRing.centerX
+    offsetZ+=bodyRing.centerZ-preRing.centerZ
+    headOut=transformPrimitive(head.primitive,{scale,offset:[offsetX,offsetY,offsetZ]})
+  }
   const headHeight=h.height*scale
   const neckMinWorld=head.neckMinY*scale+offsetY
-  const flareStart=neckMinWorld+0.02*headHeight
-  const flareEnd=b.y-0.002*b.height
-  const ring=sliceStats(headOut.positions,flareEnd-0.004*b.height,flareEnd+0.004*b.height)
-  const flareX=ring?Math.max(1,1.30*b.width/ring.width):1
-  const flareZ=ring?Math.max(1,1.28*b.depth/ring.depth):1
-  const pos=headOut.positions
+  const cutY=b.y
   const headBottom=h.y*scale+offsetY
+  const blendTop=cutY+Math.max(0.14*headHeight,0.010*b.height)
+  const ring=rimExtents(headOut.positions,headBottom-1e-4,headBottom+1e-4)
+  const bodyRim=rimExtents(body.primitive.positions,b.y-1e-5,b.y+1e-5)
+  // Match the head's clipped neck ring to the body's cut rim edge for edge so
+  // the two open rings meet without a step, overhang or dark seam, then blend
+  // smoothly into the natural neck above.
+  const wantX=ring&&bodyRim?Math.max(0.5,1.0*bodyRim.width/ring.width):1
+  const wantZ=ring&&bodyRim?Math.max(0.5,1.0*bodyRim.depth/ring.depth):1
+  const flareX=wantX,flareZ=wantZ
+  const tuck=0.75
+  const pos=headOut.positions
   let flared=0
-  if(neckMinWorld>flareEnd){
-    for(let i=0;i<pos.length;i+=3){
-      const y=pos[i+1]
-      if(y>=flareStart)continue
-      let k
-      if(y>=flareEnd){
-        const t=Math.min(1,Math.max(0,(flareStart-y)/(flareStart-flareEnd)))
-        k=t*t*(3-2*t)
-      }else{
-        // Below the body cut the stub tucks back inside the body's neck.
-        const t=Math.min(1,Math.max(0,(flareEnd-y)/Math.max(1e-6,flareEnd-headBottom)))
-        k=1-0.82*t*t
-      }
-      pos[i]=b.centerX+(pos[i]-b.centerX)*(1+(flareX-1)*k)
-      pos[i+2]=b.centerZ+(pos[i+2]-b.centerZ)*(1+(flareZ-1)*k)
-      flared++
+  for(let i=0;i<pos.length;i+=3){
+    const y=pos[i+1]
+    if(y>=blendTop)continue
+    let k
+    if(y>=cutY){
+      const t=Math.min(1,Math.max(0,(blendTop-y)/Math.max(1e-6,blendTop-cutY)))
+      k=t*t*(3-2*t)
+    }else{
+      const t=Math.min(1,Math.max(0,(cutY-y)/Math.max(1e-6,cutY-headBottom)))
+      k=1-(1-tuck)*(t*t*(3-2*t))
     }
+    pos[i]=bodyRing.centerX+(pos[i]-bodyRing.centerX)*(1+(flareX-1)*k)
+    pos[i+2]=bodyRing.centerZ+(pos[i+2]-bodyRing.centerZ)*(1+(flareZ-1)*k)
+    flared++
   }
   const headAdj={...headOut,positions:pos}
   const composed=[body.primitive,headAdj]
