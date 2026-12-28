@@ -19,7 +19,7 @@ Steps
 Requires: python3 + Pillow, a running stable-diffusion.cpp server (SDXL), the
 trellis-cli binary and its GGUF model directory, and node for the compose step.
 """
-import argparse, base64, io, json, os, subprocess, sys, time, urllib.request
+import argparse, base64, io, json, os, shutil, subprocess, sys, time, urllib.request
 from PIL import Image, ImageChops, ImageDraw
 
 # ---------------------------------------------------------------- prompts ----
@@ -207,7 +207,9 @@ def main():
     # 1. Body reference -----------------------------------------------------
     ref_path = os.path.join(outdir, 'reference.png')
     if args.source:
-        ref_path = args.source
+        source = os.path.abspath(args.source)
+        if source != os.path.abspath(ref_path):
+            shutil.copyfile(source, ref_path)
     else:
         images = sd_call(args.sd_url, '/sdapi/v1/txt2img', {
             'prompt': body_prompt(args.kind), 'negative_prompt': body_negative(args.kind),
