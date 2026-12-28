@@ -21,7 +21,8 @@ const features={
   lips:['Lip texture generation','Companion uses your local settings. Generating a texture sends the chart to Google and can incur charges.'],
   mcp:['AI assistant (MCP)','Companion includes the local MCP server and its guide. You choose which assistant can control this tab.'],
   ai:['AI providers','Companion forwards your chat and image prompts to the OpenAI-compatible endpoint you configured. Keys stay on this computer.'],
-  aiLocal:['Local AI servers','Companion installs Ollama, the Stable Diffusion server and the TRELLIS.2 3D server on this computer, downloads the models and loads or unloads them on request.']
+  aiLocal:['Local AI servers','Companion installs Ollama, the Stable Diffusion server and the TRELLIS.2 3D server on this computer, downloads the models and loads or unloads them on request.'],
+  characters:['Generated characters','Companion stores generated heads and bodies on this computer and composes them into figures locally.']
 }
 const routes={
   cloth:['/api/clothing/bake'],garment:['/api/clothing/nedo/garment'],voice:['/api/voice/bake'],
@@ -31,6 +32,7 @@ const routes={
   keys:['/api/humanoit/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
   ai:['/api/humanoit/ai/chat','/api/humanoit/ai/image'],
   aiLocal:['/api/humanoit/ai-local/status'],
+  characters:['/api/humanoit/characters','/api/humanoit/characters/status','/api/humanoit/characters/compose','/api/humanoit/characters/file','/api/humanoit/characters/generate','/api/humanoit/characters/remove'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept','/api/forma-hair/shape','/api/forma-hair/poll',
     '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup']
 }

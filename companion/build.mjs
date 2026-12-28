@@ -24,7 +24,7 @@ const read=async name=>readFile(await checkedSource(name),'utf8')
 // credentials, private character packs, exports and local Python environments.
 const sources=[
   'companion/main.mjs','companion/update.mjs','companion/ports.mjs','companion/native.mjs','companion/server.mjs','companion/pairing.mjs',
-  'services/humanoit-home.mjs','services/character-catalog.mjs','services/character-pins.json','services/character-download.mjs','services/character-install.mjs',
+  'services/humanoit-home.mjs','services/glb-mesh.mjs','services/characters.mjs','services/character-catalog.mjs','services/character-pins.json','services/character-download.mjs','services/character-install.mjs',
   'services/character-maps/index.mjs','services/character-maps/bake.mjs','services/character-maps/recipe.json',
   'services/managed-python.mjs',
   'services/character-tools/setup.mjs','services/character-tools/python.mjs','services/character-tools/projection.py','services/character-tools/results.mjs',
@@ -56,7 +56,7 @@ const sources=[
 // build does not use. Never ship all of node_modules or host-native addons.
 const entries=['companion/unpack.mjs','mcp/server.mjs','services/package-convert.mjs','services/character-body/index.mjs','services/character-head/archive.mjs',
   'services/character-tools/archive.mjs','services/projects.mjs']
-const bundledSources=new Set([...entries,'services/humanoit-home.mjs','src/platform/hairstyles.js','services/anatomy-source.mjs','companion/ports.mjs','mcp/bridge.mjs','mcp/paired-editor.mjs','mcp/discovery.mjs','src/automation/protocol.js',
+const bundledSources=new Set([...entries,'services/humanoit-home.mjs','services/glb-mesh.mjs','services/characters.mjs','src/platform/hairstyles.js','services/anatomy-source.mjs','companion/ports.mjs','mcp/bridge.mjs','mcp/paired-editor.mjs','mcp/discovery.mjs','src/automation/protocol.js',
   'src/clothing/shader-settings.js','src/automation/garment-maps-protocol.js','src/automation/sewing-protocol.js',
   'src/automation/garment-fit-protocol.js','src/automation/garment-capture-protocol.js',
   'src/automation/garment-import-protocol.js','src/automation/garment-bake-protocol.js',

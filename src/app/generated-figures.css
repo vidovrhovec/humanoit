@@ -1,0 +1,14 @@
+/* Generated faces in the Face presets panel and the composed figure viewer. */
+.generated-faces{gap:8px}
+.generated-controls{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.generated-controls select,.generated-controls input,.generated-pickers select{min-width:0;flex:1 1 96px}
+.generated-status .hint{margin:0;font-size:11.5px;line-height:1.45}
+.generated-faces .saved-face-pick[aria-pressed=true],.preset[aria-pressed=true]{outline:2px solid var(--accent);outline-offset:2px}
+.generated-viewer{display:flex;align-items:center;justify-content:center;min-height:260px;max-height:56vh;
+  overflow:hidden;border:1px solid var(--line);border-radius:8px;background:var(--fill)}
+.generated-canvas{display:block;width:100%;max-width:420px;height:min(56vh,460px);touch-action:none}
+.generated-pickers{display:grid;gap:8px}
+.gen-pick{display:grid;gap:4px}
+.gen-pick-label{font-size:11px;opacity:.75}
+.generated-note .hint{margin:0;font-size:11.5px;line-height:1.45}
+.generated-tools{display:flex;flex-wrap:wrap;gap:6px}

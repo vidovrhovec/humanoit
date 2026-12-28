@@ -12,6 +12,7 @@ import {hasRegions} from '../head/regions.js'
 import {prepareEyeSurfaces} from '../portrait/eye-accessories.js'
 import {prepareLookEyes} from '../portrait/eye-atlas.js'
 import {prepareMakeup} from '../portrait/makeup-material.js'
+import {generatedFaceSection} from './generated-figures.js'
 import './face-library.css'
 
 // Use an independent neutral portrait. The viewport might be showing the
@@ -227,5 +228,5 @@ export function faceLibrary(ctx){
   const tools=div('saved-face-actions',
     button('Import face',()=>file.click(),'FileUp','link','Copy the active face from another Humanoit project'),
     button('Save current',()=>nameFace(ctx.s,ctx.s.name),'Plus','secondary','Save the current face to this collection'))
-  return div('pad stack saved-faces',titleRow('Face presets',tools),list,offers,light,file)
+  return div('pad stack saved-faces',titleRow('Face presets',tools),list,offers,light,file,generatedFaceSection(ctx))
 }

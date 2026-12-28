@@ -22,6 +22,7 @@ import {bodyParams,bodyBlend,customBody,surveyPanel} from './body-panel.js'
 import {partsPanel,posePanel,stylePanel} from './parts.js'
 import {headPanel} from './face-panel.js'
 import {aiPanel} from './ai-panel.js'
+import {appendGeneratedBodies} from './generated-figures.js'
 export function pages(ctx){
   const epic=ctx.s.engine==='epic'
   return {
@@ -236,6 +237,7 @@ export function shell(ctx){
         }
         grid.append(shell)
       }
+      appendGeneratedBodies(ctx,grid)
       if(!grid.childElementCount)grid.append(div('empty',icon('Folder',24),span('',ctx.query?'No matches':'No saved projects'),!ctx.query&&button('Save this project',()=>ctx.save(true),'Plus','secondary small')))
     }
     input.oninput=()=>{ctx.query=input.value;render()}

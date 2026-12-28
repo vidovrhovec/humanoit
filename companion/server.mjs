@@ -37,6 +37,12 @@ const routes=new Map([
   ['/api/humanoit/ai-local/mesh',['POST']],
   ['/api/humanoit/ai-local/load',['POST']],
   ['/api/humanoit/ai-local/unload',['POST']],
+  ['/api/humanoit/characters',['GET']],
+  ['/api/humanoit/characters/status',['GET']],
+  ['/api/humanoit/characters/compose',['POST']],
+  ['/api/humanoit/characters/file',['POST']],
+  ['/api/humanoit/characters/generate',['POST']],
+  ['/api/humanoit/characters/remove',['POST']],
   ['/motion-prompt/status',['GET']],
   ['/motion-prompt/motions',['POST']]
 ])
@@ -48,7 +54,7 @@ export const projectRoutes=new Map([
 const forwarded=['accept','content-type','cache-control','x-forma','x-humanoit','x-project-version']
 const allowedHeaders=[...forwarded,'authorization','pragma']
 const identity={protocol:1,service:'humanoit-companion'}
-const selectedStatus=/^\/v1\/status\?feature=(cloth|garment|voice|keys|wizard|hair|lips|mcp|connection|packages|ai|ai-local)$/ 
+const selectedStatus=/^\/v1\/status\?feature=(cloth|garment|voice|keys|wizard|hair|lips|mcp|connection|packages|ai|ai-local|characters)$/ 
 
 export function editorOrigin(value){
   const url=new URL(value)
