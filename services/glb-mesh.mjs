@@ -146,6 +146,83 @@ export function slicePrimitive(primitive,keep){
   return {...primitive,positions:pos,normals:nor,uvs:uv,tangents:tan,indices:idx}
 }
 
+// Keep only triangles passing a per-triangle test, compacting the remaining
+// vertices. Used to strip reconstruction backdrop/ground planes.
+export function filterTriangles(primitive,keep){
+  const {positions,normals,uvs,tangents,indices}=primitive
+  const remap=new Int32Array(positions.length/3).fill(-1)
+  const pos=[],nor=[],uv=[],tan=[],idx=[]
+  const copy=(v)=>{
+    let to=remap[v]
+    if(to>=0)return to
+    to=pos.length/3;remap[v]=to
+    pos.push(positions[v*3],positions[v*3+1],positions[v*3+2])
+    if(normals)nor.push(normals[v*3],normals[v*3+1],normals[v*3+2])
+    if(uvs)uv.push(uvs[v*2],uvs[v*2+1])
+    if(tangents)tan.push(tangents[v*4],tangents[v*4+1],tangents[v*4+2],tangents[v*4+3])
+    return to
+  }
+  for(let t=0;t<indices.length;t+=3){
+    const a=indices[t],b=indices[t+1],c=indices[t+2]
+    if(!keep(a,b,c))continue
+    idx.push(copy(a),copy(b),copy(c))
+  }
+  return {...primitive,positions:Float32Array.from(pos),normals:normals?Float32Array.from(nor):null,
+    uvs:uvs?Float32Array.from(uv):null,tangents:tangents?Float32Array.from(tan):null,indices:Uint32Array.from(idx)}
+}
+
+// TRELLIS busts and full bodies can carry a flat card/backdrop or floor plane
+// from the source image. Remove the connected sheet components and their loose
+// coplanar fragments while leaving the body surface intact, so slice
+// measurements and the composed figure are clean.
+export function stripBackdrop(primitive){
+  const {positions,indices}=primitive
+  const {min,max}=bbox(positions)
+  const height=max[1]-min[1]
+  if(!(height>0)||!indices.length)return primitive
+  const count=positions.length/3,parent=new Int32Array(count)
+  for(let i=0;i<count;i++)parent[i]=i
+  const find=x=>{while(parent[x]!==x){parent[x]=parent[parent[x]];x=parent[x]}return x}
+  const union=(a,b)=>{a=find(a);b=find(b);if(a!==b)parent[a]=b}
+  for(let t=0;t<indices.length;t+=3){union(indices[t],indices[t+1]);union(indices[t+1],indices[t+2])}
+  const comps=new Map()
+  for(let t=0;t<indices.length;t+=3){
+    const root=find(indices[t])
+    let c=comps.get(root)
+    if(!c){
+      c={root,minX:Infinity,maxX:-Infinity,minY:Infinity,maxY:-Infinity,minZ:Infinity,maxZ:-Infinity,tris:0}
+      comps.set(root,c)
+    }
+    c.tris++
+    for(const v of [indices[t],indices[t+1],indices[t+2]]){
+      const x=positions[v*3],y=positions[v*3+1],z=positions[v*3+2]
+      if(x<c.minX)c.minX=x;if(x>c.maxX)c.maxX=x
+      if(y<c.minY)c.minY=y;if(y>c.maxY)c.maxY=y
+      if(z<c.minZ)c.minZ=z;if(z>c.maxZ)c.maxZ=z
+    }
+  }
+  const removed=new Set(),planesZ=[],planesY=[]
+  for(const c of comps.values()){
+    const spanX=c.maxX-c.minX,spanY=c.maxY-c.minY,spanZ=c.maxZ-c.minZ
+    const maxAbsX=Math.max(Math.abs(c.minX),Math.abs(c.maxX))
+    if(maxAbsX<=0.23*height)continue
+    removed.add(c.root)
+    if(spanZ<0.006*height)planesZ.push((c.minZ+c.maxZ)/2)
+    if(spanY<0.006*height)planesY.push((c.minY+c.maxY)/2)
+  }
+  for(const c of comps.values()){
+    if(removed.has(c.root))continue
+    const spanY=c.maxY-c.minY,spanZ=c.maxZ-c.minZ
+    const maxAbsX=Math.max(Math.abs(c.minX),Math.abs(c.maxX))
+    if(maxAbsX<=0.10*height)continue
+    const near=(value,planes)=>planes.some(p=>Math.abs(value-p)<=0.01*height)
+    if(spanZ<0.006*height&&near((c.minZ+c.maxZ)/2,planesZ))removed.add(c.root)
+    else if(spanY<0.006*height&&near((c.minY+c.maxY)/2,planesY))removed.add(c.root)
+  }
+  if(!removed.size)return primitive
+  return filterTriangles(primitive,(a,b,c)=>!removed.has(find(a))&&!removed.has(find(b))&&!removed.has(find(c)))
+}
+
 export function transformPrimitive(primitive,{scale=1,offset=[0,0,0]}={}){
   const pos=new Float32Array(primitive.positions.length)
   for(let i=0;i<pos.length;i+=3){
@@ -158,18 +235,19 @@ export function transformPrimitive(primitive,{scale=1,offset=[0,0,0]}={}){
 
 // Cross-section of the points inside a y band.
 export function sliceStats(positions,y0,y1){
-  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,count=0
+  const xs=[],zs=[]
   for(let i=0;i<positions.length;i+=3){
     const y=positions[i+1]
     if(y<y0||y>y1)continue
-    const x=positions[i],z=positions[i+2]
-    if(x<minX)minX=x
-    if(x>maxX)maxX=x
-    if(z<minZ)minZ=z
-    if(z>maxZ)maxZ=z
-    count++
+    xs.push(positions[i]);zs.push(positions[i+2])
   }
+  const count=xs.length
   if(!count)return null
+  // Trim stray backdrop/floor points from the slice extremes so one leftover
+  // fragment cannot inflate a neck or skull measurement.
+  const trim=count>=40?Math.floor(count*0.01):0
+  xs.sort((a,b)=>a-b);zs.sort((a,b)=>a-b)
+  const minX=xs[trim],maxX=xs[count-1-trim],minZ=zs[trim],maxZ=zs[count-1-trim]
   return {width:maxX-minX,depth:maxZ-minZ,centerX:(minX+maxX)/2,centerZ:(minZ+maxZ)/2,count}
 }
 
@@ -240,7 +318,7 @@ export function rimExtents(positions,y0,y1){
 // Narrowest x-width band inside [from,to] (fractions of the mesh height from
 // the bottom). Neck slices are the narrowest horizontal sections between the
 // shoulders and the jaw.
-export function narrowestBand(positions,from,to,bins=60,metric='width',minAspect=0){
+export function narrowestBand(positions,from,to,bins=60,metric='width',minAspect=0,maxAspect=Infinity){
   const {min,max}=bbox(positions)
   const height=max[1]-min[1]
   const score=stats=>metric==='girth'?stats.width+stats.depth:stats.width
@@ -250,8 +328,10 @@ export function narrowestBand(positions,from,to,bins=60,metric='width',minAspect
     const b=min[1]+height*(from+(to-from)*(i+1)/bins)
     const stats=sliceStats(positions,a-0.002*height,b+0.002*height)
     if(!stats||stats.count<12)continue
-    // Skip paper-thin slices from a flat backdrop/floor shelf in a bust mesh.
+    // Skip paper-thin slices from a flat backdrop/floor shelf in a bust mesh,
+    // and elongated slabs that are not a neck cross-section.
     if(minAspect&&stats.depth<minAspect*stats.width)continue
+    if(stats.depth>maxAspect*stats.width)continue
     if(!best||score(stats)<score(best)-1e-9)best={...stats,y:(a+b)/2,height,minY:min[1],maxY:max[1]}
   }
   return best
@@ -277,7 +357,7 @@ export function widestBand(positions,from,to,bins=40){
 // Body mesh: shoulders below, head above. The neck is the narrowest section
 // in the top slice of the figure; the body is clipped there.
 export function cutBodyAtNeck(primitive){
-  const neck=narrowestBand(primitive.positions,0.78,0.93,60,'girth')
+  const neck=narrowestBand(primitive.positions,0.78,0.93,60,'girth',0.55,2.2)
   if(!neck)throw Error('Could not find the neck on the body mesh.')
   const y=neck.y
   const section=sliceStats(primitive.positions,y-0.004*neck.height,y+0.004*neck.height)??neck
@@ -293,7 +373,7 @@ export function cutBodyAtNeck(primitive){
 export function cutHeadAtNeck(primitive){
   const {min}=bbox(primitive.positions)
   const height=bbox(primitive.positions).max[1]-min[1]
-  const neck=narrowestBand(primitive.positions,0.06,0.34,60,'width',0.35)
+  const neck=narrowestBand(primitive.positions,0.08,0.32,60,'girth',0.8,1.35)
   if(!neck)throw Error('Could not find the neck on the head mesh.')
   const cutY=Math.max(neck.y-0.02*height,min[1]+0.005*height)
   const section=sliceStats(primitive.positions,neck.y-0.004*height,neck.y+0.004*height)??neck
@@ -309,8 +389,10 @@ export function cutHeadAtNeck(primitive){
 // outward so it sheathes the body's neck cut: one continuous neck, no gap and
 // no z-fighting ring.
 export function compose(bodyPrimitive,headPrimitive){
-  const body=cutBodyAtNeck(bodyPrimitive)
-  const head=cutHeadAtNeck(headPrimitive)
+  const cleanBody=stripBackdrop(bodyPrimitive)
+  const cleanHead=headPrimitive
+  const body=cutBodyAtNeck(cleanBody)
+  const head=cutHeadAtNeck(cleanHead)
   const b=body.neck,h=head.neck
   const bodySkullWidth=body.skull?.width??b.width
   const headSkullWidth=head.skull?.width??h.width
@@ -345,8 +427,8 @@ export function compose(bodyPrimitive,headPrimitive){
   // Match the head's clipped neck ring to the body's cut rim edge for edge so
   // the two open rings meet without a step, overhang or dark seam, then blend
   // smoothly into the natural neck above.
-  const wantX=ring&&bodyRim?Math.max(0.5,1.0*bodyRim.width/ring.width):1
-  const wantZ=ring&&bodyRim?Math.max(0.5,1.0*bodyRim.depth/ring.depth):1
+  const wantX=ring&&bodyRim?Math.max(0.55,Math.min(1.6,bodyRim.width/ring.width)):1
+  const wantZ=ring&&bodyRim?Math.max(0.55,Math.min(1.6,bodyRim.depth/ring.depth)):1
   const flareX=wantX,flareZ=wantZ
   const tuck=0.75
   const pos=headOut.positions
