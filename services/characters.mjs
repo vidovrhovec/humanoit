@@ -53,7 +53,8 @@ export function createCharacters({root=charactersPaths().root,python=process.env
       const record=meta(name)
       if(record)items.push(entry(record))
     }
-    items.sort((a,b)=>(b.created??0)-(a.created??0))
+    const rank={woman:0,man:1,child:2}
+    items.sort((a,b)=>(rank[a.kind]??9)-(rank[b.kind]??9)||(b.created??0)-(a.created??0))
     return {items,faces:items.map(item=>({id:item.id,name:item.name,kind:item.kind,thumb:item.headThumb,created:item.created})),
       bodies:items.map(item=>({id:item.id,name:item.name,kind:item.kind,thumb:item.bodyThumb,created:item.created}))}
   }
@@ -169,7 +170,10 @@ export function charactersMiddleware(service){
         return res.end(JSON.stringify(service.compose(body.head,body.body)))
       }
       if(req.url==='/file')return res.end(JSON.stringify(service.file(body)))
-      if(req.url==='/generate')return res.end(JSON.stringify(service.generate(body)))
+      if(req.url==='/generate'){
+        if(!await localAi.load('image'))return fail(503,'The local image model is not installed. Install runtimes and download the image model in Settings → Integrations → Local AI.')
+        return res.end(JSON.stringify(service.generate(body)))
+      }
       if(req.url==='/remove'){
         if(typeof body.id!=='string')return fail(400,'Expected a character ID.')
         return res.end(JSON.stringify(service.remove(body.id)))

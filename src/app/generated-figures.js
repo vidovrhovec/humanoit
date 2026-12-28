@@ -262,9 +262,14 @@ export function generatedFaceSection(ctx){
     list.replaceChildren()
     for(const face of library.faces){
       const pick=button('',()=>{
-        const next=setGeneratedSelection({head:generatedSelection().head===face.id?null:face.id})
-        ctx.notify(next.head?face.name+' · head selected for the generated figure':'Generated head cleared')
+        const current=generatedSelection()
+        if(current.head===face.id){setGeneratedSelection({head:null});ctx.notify('Generated head cleared');ctx.panel(true);return}
+        const hasBody=library.bodies.some(item=>item.id===face.id)
+        const body=current.body??(hasBody?face.id:null)
+        const next=setGeneratedSelection({head:face.id,...(body?{body}:{})})
         ctx.panel(true)
+        if(next.head&&next.body){ctx.notify(face.name+' · showing composed figure');openGeneratedFigure(ctx)}
+        else ctx.notify(face.name+' · head selected. Pick a generated body in the body gallery to compose.')
       },'','saved-face-pick')
       pick.dataset.id=face.id
       pick.setAttribute('aria-label','Use generated face · '+face.name)
@@ -296,7 +301,7 @@ export function generatedFaceSection(ctx){
     else status.replaceChildren()
   }
   ctx.generatedJobNote=showJob
-  generatedStatus().then(data=>{if(data?.job)showJob(data.job)})
+  generatedStatus().then(data=>{if(data?.job?.phase==='running')showJob(data.job)})
   const off=onGeneratedChange(()=>{fill()})
   ctx.onDispose?.push?.(()=>off())
   fill()
@@ -322,10 +327,15 @@ export function appendGeneratedBodies(ctx,grid){
       if(body.thumb)pic.append(attr(h('img'),{alt:'',loading:'lazy',draggable:false,src:body.thumb}))
       const btn=pressed(attr(h('button','preset',pic,span('preset-name',body.name+' · generated')),{'aria-label':body.name+' generated body'}),selected.body===body.id)
       btn.onclick=()=>{
-        const next=setGeneratedSelection({body:generatedSelection().body===body.id?null:body.id})
+        const current=generatedSelection()
+        if(current.body===body.id){setGeneratedSelection({body:null});(bodyContext??ctx).notify('Generated body cleared');(bodyContext??ctx).panel(true);return}
+        const hasHead=library.faces.some(item=>item.id===body.id)
+        const head=current.head??(hasHead?body.id:null)
+        const next=setGeneratedSelection({body:body.id,...(head?{head}:{})})
         const context=bodyContext??ctx
-        context.notify(next.body?body.name+' · body selected for the generated figure':'Generated body cleared')
         context.panel(true)
+        if(next.head&&next.body){context.notify(body.name+' · showing composed figure');openGeneratedFigure(context)}
+        else context.notify(body.name+' · body selected. Pick a generated head in Face → Shape → Face presets to compose.')
       }
       grid.append(div('preset-wrap generated-body',btn))
     }
