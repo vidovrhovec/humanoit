@@ -11,16 +11,19 @@ Steps
   3. TRELLIS.2 (trellis-cli) reconstructs the body (res 1024, 300k faces) and
      the head separately (res 1024, 220k faces, 4096 atlas, no baked normal
      map — its faceted bake shows on generated faces).
-  4. Compose with services/glb-mesh.mjs: clip both necks, scale the head to the
-     body's skull width, align the crowns and flare the head's neck collar so
+  4. Match skin tone: the head portrait and the head mesh's baseColor atlas are
+     tinted (skin mask only) to the body reference / body mesh median skin tone,
+     so the composed figure has one continuous complexion.
+  5. Compose with services/glb-mesh.mjs: clip both necks, scale the head to the
+     body's skull width, align the neck rims and flare the head's neck collar so
      it sheathes the body's neck cut.
-  5. Write library thumbnails (head portrait + body reference) and meta.json.
+  6. Write library thumbnails (head portrait + body reference) and meta.json.
 
 Requires: python3 + Pillow, a running stable-diffusion.cpp server (SDXL), the
 trellis-cli binary and its GGUF model directory, and node for the compose step.
 """
-import argparse, base64, io, json, os, shutil, subprocess, sys, time, urllib.request
-from PIL import Image, ImageChops, ImageDraw
+import argparse, base64, io, json, os, shutil, struct, subprocess, sys, time, urllib.request
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 # ---------------------------------------------------------------- prompts ----
 QUALITY = ('raw photograph, natural skin with pores and subtle imperfections, '
@@ -149,6 +152,125 @@ def run_trellis(trellis_dir, models, image, out_glb, faces, log_path, res=1024, 
         raise RuntimeError('trellis-cli failed, see ' + log_path)
     return time.time() - started
 
+# ------------------------------------------------------- skin tone match ----
+def skin_pixel(r, g, b):
+    if r < 55 or g < 35 or b < 25: return False
+    return r >= g - 6 and g >= b - 12 and r - b >= 12 and 0 <= r - g <= 62 and 0 <= g - b <= 42
+
+def skin_median(cols):
+    skin = [c for c in cols if skin_pixel(*c)]
+    if len(skin) < 80: skin = list(cols)
+    n = len(skin)
+    return tuple(sorted(c[i] for c in skin)[n // 2] for i in range(3))
+
+def skin_mask(im):
+    w, h = im.size
+    src = im.load()
+    mask = Image.new('L', (w, h), 0)
+    mp = mask.load()
+    for y in range(h):
+        for x in range(w):
+            if skin_pixel(*src[x, y]): mp[x, y] = 255
+    return mask.filter(ImageFilter.GaussianBlur(2.0))
+
+def image_skin_median(im):
+    small = im.convert('RGB').copy()
+    small.thumbnail((400, 400))
+    cols = list(small.get_flattened_data()) if hasattr(small, 'get_flattened_data') else list(small.getdata())
+    return skin_median(cols)
+
+def match_skin(src_img, target, strength=1.0, clamp=(0.4, 2.4)):
+    src = src_img.convert('RGB')
+    src_med = image_skin_median(src)
+    gains = [max(clamp[0], min(clamp[1], target[i] / max(1, src_med[i]))) for i in range(3)]
+    gains = [1.0 + (g - 1.0) * strength for g in gains]
+    mask = skin_mask(src)
+    channels = []
+    for ch, gain in zip(src.split(), gains):
+        lut = [max(0, min(255, round(v * gain))) for v in range(256)]
+        channels.append(ch.point(lut))
+    tinted = Image.merge('RGB', channels)
+    out = Image.composite(tinted, src, mask)
+    return out, gains, src_med
+
+def glb_locate_basecolor(glb):
+    doc = json.loads(glb[20:20 + struct.unpack_from('<I', glb, 12)[0]].rstrip(b' \x00'))
+    binary = glb[20 + struct.unpack_from('<I', glb, 12)[0] + 8:]
+    prim = doc['meshes'][0]['primitives'][0]
+    pbr = doc['materials'][prim['material']]['pbrMetallicRoughness']
+    texture = doc['textures'][pbr['baseColorTexture']['index']]
+    source = texture.get('extensions', {}).get('EXT_texture_webp', {}).get('source', texture.get('source'))
+    image = doc['images'][source]
+    view = doc['bufferViews'][image['bufferView']]
+    start = view.get('byteOffset', 0)
+    return doc, binary, view, binary[start:start + view['byteLength']]
+
+def glb_uv_skin_median(path, step=2):
+    glb = open(path, 'rb').read()
+    doc, binary, view, raw = glb_locate_basecolor(glb)
+    atlas = Image.open(io.BytesIO(raw)).convert('RGB')
+    width, height = atlas.size
+    pixels = atlas.load()
+    prim = doc['meshes'][0]['primitives'][0]
+    def accessor(index):
+        acc = doc['accessors'][index]
+        bv = doc['bufferViews'][acc['bufferView']]
+        comps = {'VEC2': 2, 'VEC3': 3, 'SCALAR': 1}[acc['type']]
+        stride = bv.get('byteStride') or comps * 4
+        start = bv.get('byteOffset', 0) + acc.get('byteOffset', 0)
+        return [struct.unpack_from('<' + 'f' * comps, binary, start + i * stride) for i in range(acc['count'])]
+    uvs = accessor(prim['attributes']['TEXCOORD_0'])
+    positions = accessor(prim['attributes']['POSITION'])
+    cols = []
+    for i in range(0, min(len(uvs), len(positions)), step):
+        u, v = uvs[i]
+        cols.append(pixels[int((u % 1.0) * width) % width, int((v % 1.0) * height) % height])
+    return skin_median(cols)
+
+def glb_replace_basecolor(path, webp_bytes):
+    glb = open(path, 'rb').read()
+    doc, binary, target_view, raw = glb_locate_basecolor(glb)
+    target_view['byteLength'] = len(webp_bytes)
+    chunks = []
+    offset = 0
+    for i, view in enumerate(doc['bufferViews']):
+        data = webp_bytes if view is target_view else binary[view.get('byteOffset', 0):view.get('byteOffset', 0) + view['byteLength']]
+        offset = (offset + 3) & ~3
+        chunks.append((offset, data))
+        view['byteOffset'] = offset
+        offset += len(data)
+    total = (offset + 3) & ~3
+    out = bytearray(total)
+    for start, data in chunks: out[start:start + len(data)] = data
+    doc['buffers'][0]['byteLength'] = total
+    js = json.dumps(doc, separators=(',', ':')).encode('utf-8')
+    js += b' ' * ((4 - len(js) % 4) % 4)
+    glb_out = bytearray()
+    glb_out += struct.pack('<III', 0x46546C67, 2, 12 + 8 + len(js) + 8 + total)
+    glb_out += struct.pack('<II', len(js), 0x4E4F534A) + js
+    glb_out += struct.pack('<II', total, 0x004E4942) + out
+    tmp = path + '.tone.glb'
+    open(tmp, 'wb').write(glb_out)
+    os.replace(tmp, path)
+
+def tone_match_glb(head_glb, body_glb):
+    _, _, _, raw = glb_locate_basecolor(open(head_glb, 'rb').read())
+    atlas = Image.open(io.BytesIO(raw)).convert('RGB')
+    target = glb_uv_skin_median(body_glb)
+    matched, gains, source = match_skin(atlas, target)
+    buf = io.BytesIO()
+    matched.save(buf, 'WEBP', quality=92, method=4)
+    glb_replace_basecolor(head_glb, buf.getvalue())
+    return {'bodySkin': list(target), 'headSkin': list(source), 'gains': [round(g, 3) for g in gains]}
+
+def tone_match_portrait(head_path, reference_path):
+    head = Image.open(head_path).convert('RGB')
+    ref = Image.open(reference_path).convert('RGB')
+    target = image_skin_median(ref)
+    matched, gains, source = match_skin(head, target)
+    matched.save(head_path)
+    return {'portraitSkin': list(target), 'portraitFrom': list(source), 'portraitGains': [round(g, 3) for g in gains]}
+
 def compose(repo, body_glb, head_glb, out_glb):
     code = ('import("./services/glb-mesh.mjs").then(async m=>{const fs=await import("node:fs");'
             'const r=m.composeGlb(fs.readFileSync(process.argv[1]),fs.readFileSync(process.argv[2]));'
@@ -221,7 +343,9 @@ def main():
     # 2. Head portrait from the same reference -----------------------------
     head_path = os.path.join(outdir, 'head.png')
     if args.head_source:
-        head_path = args.head_source
+        source = os.path.abspath(args.head_source)
+        if source != os.path.abspath(head_path):
+            shutil.copyfile(source, head_path)
     else:
         ref = Image.open(ref_path).convert('RGB')
         box, bg, span = find_head(ref)
@@ -235,6 +359,8 @@ def main():
             'denoising_strength': args.denoise, 'seed': seed, 'sampler_name': 'euler_a'})
         portrait[0].save(head_path)
         print('head portrait ready', flush=True)
+    portrait_tone = tone_match_portrait(head_path, ref_path)
+    print('head portrait tone matched', portrait_tone['portraitGains'], flush=True)
 
     # 3. Body mesh -----------------------------------------------------------
     body_glb = os.path.join(outdir, 'body.glb')
@@ -249,6 +375,9 @@ def main():
         dt = run_trellis(args.trellis, args.models, head_path, head_glb, args.faces_head,
                          os.path.join(outdir, 'head.log'), args.res, 42)
         print('head mesh', round(dt, 1), 's', flush=True)
+    tone = {'portrait': portrait_tone}
+    tone.update(tone_match_glb(head_glb, body_glb))
+    print('head mesh tone matched', tone['gains'], flush=True)
     info = compose(repo, body_glb, head_glb, figure_glb)
     print('figure composed', os.path.getsize(figure_glb), 'bytes', flush=True)
 
@@ -268,7 +397,7 @@ def main():
         'files': {'figure': 'figure.glb', 'head': 'head.glb', 'body': 'body.glb',
                   'reference': 'reference.png', 'headPortrait': 'head.png',
                   'headThumb': 'head-320.webp', 'bodyThumb': 'body-360.webp'},
-        'compose': info,
+        'compose': info, 'colorMatch': tone,
     }
     with open(os.path.join(outdir, 'meta.json'), 'w') as f:
         json.dump(meta, f, indent=1)
